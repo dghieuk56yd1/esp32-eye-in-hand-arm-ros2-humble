@@ -6,7 +6,7 @@ ROS 2 Humble · MoveIt 2 + **MoveIt Servo** · RViz2 · **YOLO + ByteTrack** · 
 Tham chiếu: *Manipulator Control Using CSRT Algorithm in Image-Based Visual Servoing Technique and ROS 2 Tools*,
 Journal of Robotics 2026, DOI [10.1155/joro/9230273](https://onlinelibrary.wiley.com/doi/10.1155/joro/9230273).
 Khác paper: thay CSRT bằng YOLO + ByteTrack (tự detect, giữ track ID); dùng HC-SR04 để đo độ sâu Z.
-Chi tiết nghiên cứu + kế hoạch: [docs/research.md](docs/research.md).
+Chi tiết nghiên cứu: [docs/research.md](docs/research.md) · Kế hoạch theo buổi: [docs/plan.md](docs/plan.md).
 
 ## Kiến trúc
 
