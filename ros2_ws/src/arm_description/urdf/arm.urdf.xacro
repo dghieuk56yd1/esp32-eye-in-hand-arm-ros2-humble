@@ -1,23 +1,30 @@
 <?xml version="1.0"?>
 <!-- 5-DOF arm + gripper, eye-in-hand camera + HC-SR04 on the gripper.
      Servos: MG996R on joint1-3 (base, shoulder, elbow), MG90S on joint4, joint5, gripper.
-     Lengths are PROVISIONAL, scaled to the reference paper's ~280 mm reach (base axis -> gripper tip).
-     Replace with the paper's DH table (Table 1) or measurements of the real arm. -->
+     Lengths from the reference paper (Khan et al., J. Robotics 2026, Table 1 + Fig. 3):
+       DH  i | alpha | a (mm) | d (mm)
+           1 | +pi/2 |   0    | 92.5   (= base 60 + 32.5)
+           2 |   0   | 112.5  |  0
+           3 |   0   |  88    |  0
+           4 | +pi/2 |   0    | 25.5
+           5 |   0   |   0    | 61
+     Here the zero pose is "arm straight up", so a2/a3 become offsets along z.
+     Check against the real arm with a ruler and adjust if your printed parts differ. -->
 <robot name="arm" xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:arg name="use_mock_hardware" default="false"/>
   <xacro:arg name="serial_port" default="/dev/ttyUSB0"/>
 
   <!-- ===== dimensions (m) ===== -->
-  <xacro:property name="base_h"   value="0.070"/>
+  <xacro:property name="base_h"   value="0.060"/>
   <xacro:property name="base_r"   value="0.060"/>
-  <xacro:property name="shoulder_h" value="0.030"/>
-  <xacro:property name="upper_l"  value="0.105"/>  <!-- shoulder -> elbow -->
-  <xacro:property name="fore_l"   value="0.100"/>  <!-- elbow -> wrist pitch -->
-  <xacro:property name="wrist_l"  value="0.030"/>  <!-- wrist pitch -> wrist roll -->
-  <xacro:property name="hand_l"   value="0.040"/>
-  <xacro:property name="tool_l"   value="0.045"/>  <!-- wrist_roll axis -> between finger tips -->
-  <!-- reach shoulder -> tool0 = 0.105 + 0.100 + 0.030 + 0.045 = 0.280 m --> 
-  <xacro:property name="cam_x"    value="0.040"/>  <!-- camera offset from hand axis -->
+  <xacro:property name="shoulder_h" value="0.0325"/>
+  <xacro:property name="upper_l"  value="0.1125"/> <!-- a2: shoulder -> elbow -->
+  <xacro:property name="fore_l"   value="0.088"/>  <!-- a3: elbow -> wrist pitch -->
+  <xacro:property name="wrist_l"  value="0.0255"/> <!-- d4: wrist pitch -> wrist roll -->
+  <xacro:property name="hand_l"   value="0.040"/>  <!-- visual only -->
+  <xacro:property name="tool_l"   value="0.061"/>  <!-- d5: wrist roll -> gripping point -->
+  <!-- reach shoulder -> tool0 = 112.5 + 88 + 25.5 + 61 = 287 mm (paper: ~280 mm) -->
+  <xacro:property name="cam_x"    value="0.030"/>  <!-- camera/sonar offset from gripper axis (Fig. 3b: 30 mm) -->
   <xacro:property name="cam_z"    value="0.020"/>
   <xacro:property name="link_r"   value="0.020"/>
 

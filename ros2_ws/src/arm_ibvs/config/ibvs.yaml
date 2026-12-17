@@ -11,13 +11,13 @@ ibvs_node:
     target_offset_px: [0.0, 0.0]   # tune: pixel where the object sits when it is between the fingers
     align_tol: 0.03
     align_cycles: 10
-    grasp_depth: 0.08              # HC-SR04 reading when the gripper is in front of the object
+    grasp_depth: 0.11              # sonar reading at grasp; paper: sonar 7-10 cm behind the claws, grasp at 10-12 cm
     depth_tol: 0.01
     object_width_m: 0.06
     range_max_age: 0.3
     target_timeout: 0.7
 
-    reach_distance: 0.05
+    reach_distance: 0.02
     reach_speed: 0.03
     lift_distance: 0.08
     lift_speed: 0.05

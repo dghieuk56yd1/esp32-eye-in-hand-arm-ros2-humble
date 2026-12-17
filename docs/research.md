@@ -10,7 +10,16 @@ Deadline: **31/12/2026** (còn ~14 ngày từ 17/12).
   - Tracker: **OpenCV CSRT** → định vị object trong ảnh.
   - **ROS 2 + MoveIt Servo** cho Cartesian control realtime.
   - Thí nghiệm với cube, cylinder, sphere, irregular object; tracker giữ lock khi đổi sáng vừa phải và bị che khuất.
-- **Chưa xác nhận:** chi tiết control law, gain, số liệu accuracy/success rate, DH params. Sandbox không truy cập được `onlinelibrary.wiley.com` → cần mở PDF thủ công và đối chiếu mục 3, 5 dưới đây.
+- **Từ bản PDF đầy đủ (đã đọc 17/12):**
+  - Arm 5-DOF in 3D PLA; **MG996R** cho 3 khớp dưới, **SG90** cho cổ tay + gripper; ESP32 phát PWM; nguồn DC ổn áp.
+  - Camera: **ESP32-CAM** (IP camera qua Wi-Fi); ESP32 nhận joint state qua Wi-Fi (web server, JSON/TCP). Đề tài này dùng USB camera + serial.
+  - DH (Table 1): d1 = 92.5 mm (đế 60 + 32.5), a2 = 112.5, a3 = 88, d4 = 25.5 (α4 = π/2), d5 = 61; tầm với ~280 mm. Camera/sonar lệch 30 mm khỏi trục kẹp.
+  - IBVS: s = (u, v), Z lấy từ sonar, v_c = −λ L_s⁺(u, v, Z) e, q̇ = J⁻¹ v_c qua MoveIt Servo; joystick (joy) để chỉnh tay.
+  - Sonar đặt sau ngón kẹp 7–10 cm; kẹp khi Z ≈ 10–12 cm. Sai số sonar trung bình 1.2 cm ở 5–30 cm, RMSE ~1.5 cm ở 5–15 cm; nhiễu khi < 5 cm.
+  - Tracker: so sánh CSRT/KCF/MOSSE/MedianFlow, vật quay 30 rpm; CSRT giữ track 100 %, ~21 FPS.
+  - Latency: camera 20 ms, tracking 27.5 ms, ROS 2 7.3 ms → ~36 Hz.
+  - Kết quả: 40 lần gắp, **80 %** (cube 9/10, trụ 8/10, cầu 8/10, vật không đều 7/10); rise time 4.5 s, settling 5.3 s, sai số xác lập ≈ 0.
+  - Vật thử: 3–5 cm. Hạn chế: vật quay > 30 rpm, che khuất nhiều, mặt bóng/phẳng làm sonar sai.
 
 ### Khác biệt đề tài này so với paper
 | | Paper | Đề tài |
@@ -25,7 +34,7 @@ Deadline: **31/12/2026** (còn ~14 ngày từ 17/12).
 |---|---|---|
 | MCU | ESP32 DevKit (WROOM) + expansion board | micro-ROS hoặc serial |
 | Servo driver | **Không dùng PCA9685** — PWM trực tiếp từ GPIO ESP32 (LEDC) | GPIO 13,14,27,26,25,33 |
-| Servo | **5 khớp + gripper** (6 servo): base yaw, shoulder, elbow, wrist pitch, wrist roll (cần xác nhận thứ tự) + gripper | không có feedback vị trí |
+| Servo | 5 khớp + gripper: **3 × MG996R** (đế, vai, khuỷu) + **3 × MG90S** (gập cổ tay, xoay cổ tay, kẹp) — giống paper | không có feedback vị trí |
 | Camera | USB camera module (wide/fisheye) | đang gắn trên tấm bìa, **chưa gắn lên end-effector** |
 | Depth | HC-SR04 ultrasonic | Echo 5V → **chia áp xuống 3.3V** trước khi vào ESP32 |
 | Nguồn | SMPS ~240W, 5 V | cấp thẳng rail 5 V của board ESP32 cho servo; **GND chung** |
