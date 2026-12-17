@@ -68,7 +68,7 @@ State machine: `SEARCH_GOTO → SEARCH_SWEEP → ALIGN → APPROACH → REACH �
 
 - Không dùng PCA9685: dây tín hiệu servo cắm thẳng GPIO, đổi chân trong `firmware/.../include/config.h`.
 - Nguồn 5 V (SMPS) cấp vào hàng V/G của board mở rộng ESP32 → nuôi cả servo và ESP32 (qua VIN/5V). **Không** cấp servo từ cổng USB hoặc chân 3V3.
-- Servo: **6 × MG90S** (dây nâu = GND, đỏ = 5V, cam = signal). Mỗi con kẹt ~0.7 A → tổng đỉnh ~4 A: nguồn 5 V ≥ 5 A → dây nguồn to, đi thẳng từ SMPS vào rail servo; tụ ≥ 1000 µF sát rail; nếu ESP32 reset (brownout) khi servo chạy thì tách nguồn ESP32 (USB) khỏi rail servo, chỉ giữ **GND chung**.
+- Servo: **3 × MG996R** (J1 đế, J2 vai, J3 khuỷu) + **3 × MG90S** (J4, J5, gripper). Dây nâu = GND, đỏ = 5V, cam = signal. Dòng kẹt: MG996R ~2.5 A/con, MG90S ~0.7 A/con → đỉnh ~10 A: dùng nguồn tổ ong 5 V ≥ 10 A, **không chạy MG996R bằng USB laptop**; dây nguồn to hoặc 2 dây dupont song song cho mỗi cực → dây nguồn to, đi thẳng từ SMPS vào rail servo; tụ ≥ 1000 µF sát rail; nếu ESP32 reset (brownout) khi servo chạy thì tách nguồn ESP32 (USB) khỏi rail servo, chỉ giữ **GND chung**.
 - Tín hiệu 3.3 V từ ESP32 đủ cho hầu hết servo hobby.
 - Camera + HC-SR04 gắn trên gripper, cùng hướng với ngón kẹp.
 
