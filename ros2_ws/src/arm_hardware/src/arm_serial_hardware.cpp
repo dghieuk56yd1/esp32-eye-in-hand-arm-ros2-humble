@@ -7,9 +7,10 @@
 #include <cerrno>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
-#include <sstream>
 
 #include "hardware_interface/types/hardware_interface_type_values.hpp"
 #include "pluginlib/class_list_macros.hpp"
@@ -49,6 +50,12 @@ hardware_interface::CallbackReturn ArmSerialHardware::on_init(
   baud_ = std::stoi(param("baud_rate", "115200"));
   range_topic_ = param("range_topic", "/ultrasonic/range");
   range_frame_ = param("range_frame_id", "ultrasonic_link");
+
+  log_clock_ = std::make_shared<rclcpp::Clock>(RCL_STEADY_TIME);
+  if (info_.joints.size() > kMaxVals) {
+    RCLCPP_FATAL(LOGGER, "At most %zu joints supported", kMaxVals);
+    return CallbackReturn::ERROR;
+  }
 
   const size_t n = info_.joints.size();
   hw_cmd_pos_.assign(n, 0.0);
@@ -103,6 +110,19 @@ bool ArmSerialHardware::open_port()
   return true;
 }
 
+bool ArmSerialHardware::send_raw(const char * data, size_t len)
+{
+  if (fd_ < 0) {
+    return false;
+  }
+  const ssize_t w = ::write(fd_, data, len);
+  if (w < 0 && errno != EAGAIN) {
+    RCLCPP_ERROR_THROTTLE(LOGGER, *log_clock_, 2000, "Serial write failed: %s", std::strerror(errno));
+    return false;
+  }
+  return true;
+}
+
 void ArmSerialHardware::close_port()
 {
   if (fd_ >= 0) {
@@ -147,6 +167,7 @@ hardware_interface::CallbackReturn ArmSerialHardware::on_cleanup(const rclcpp_li
 
 hardware_interface::CallbackReturn ArmSerialHardware::on_activate(const rclcpp_lifecycle::State &)
 {
+  send_raw("E\n", 2);  // ESP32: accept joint commands again
   // Wait briefly for the first state line so controllers start from the real pose.
   const auto t0 = std::chrono::steady_clock::now();
   while (!got_state_ && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(2)) {
@@ -163,6 +184,13 @@ hardware_interface::CallbackReturn ArmSerialHardware::on_activate(const rclcpp_l
 
 hardware_interface::CallbackReturn ArmSerialHardware::on_deactivate(const rclcpp_lifecycle::State &)
 {
+  // Freeze the arm where it is. We deliberately do NOT cut PWM ("D"): limp MG996R joints
+  // would let the arm fall under gravity.
+  if (!send_raw("H\n", 2)) {
+    RCLCPP_ERROR(LOGGER, "Could not send HOLD to ESP32");
+    return CallbackReturn::ERROR;
+  }
+  RCLCPP_INFO(LOGGER, "Arm held at current pose");
   return CallbackReturn::SUCCESS;
 }
 
@@ -185,26 +213,39 @@ std::vector<hardware_interface::CommandInterface> ArmSerialHardware::export_comm
   return out;
 }
 
-void ArmSerialHardware::handle_line(const std::string & line, const rclcpp::Time & time)
+void ArmSerialHardware::handle_line(const char * line, const rclcpp::Time & time)
 {
-  if (line.size() < 3 || line[1] != ',') {
+  if (line[0] == '\0' || line[1] != ',') {
     return;
   }
-  std::vector<double> vals;
-  std::stringstream ss(line.substr(2));
-  std::string tok;
-  while (std::getline(ss, tok, ',')) {
-    try {
-      vals.push_back(std::stod(tok));
-    } catch (...) {
+  std::array<double, kMaxVals> vals{};
+  size_t n = 0;
+  const char * p = line + 2;
+  while (*p != '\0') {
+    if (n >= kMaxVals) {
       return;
+    }
+    char * end = nullptr;
+    const double v = std::strtod(p, &end);
+    if (end == p) {
+      return;  // not a number
+    }
+    vals[n++] = v;
+    if (*end == ',') {
+      p = end + 1;
+    } else if (*end == '\0') {
+      break;
+    } else {
+      return;  // garbage
     }
   }
 
-  if (line[0] == 'S' && vals.size() == hw_state_pos_.size()) {
-    hw_state_pos_ = vals;
+  if (line[0] == 'S' && n == hw_state_pos_.size()) {
+    for (size_t i = 0; i < n; ++i) {
+      hw_state_pos_[i] = vals[i];
+    }
     got_state_ = true;
-  } else if (line[0] == 'R' && vals.size() == 1 && rt_range_pub_) {
+  } else if (line[0] == 'R' && n == 1 && rt_range_pub_) {
     if (rt_range_pub_->trylock()) {
       auto & m = rt_range_pub_->msg_;
       m.header.stamp = time;
@@ -220,22 +261,30 @@ hardware_interface::return_type ArmSerialHardware::read(
   if (fd_ < 0) {
     return hardware_interface::return_type::ERROR;
   }
-  char buf[256];
-  ssize_t n;
-  while ((n = ::read(fd_, buf, sizeof(buf))) > 0) {
-    rx_buf_.append(buf, static_cast<size_t>(n));
-  }
-  if (rx_buf_.size() > 4096) {
-    rx_buf_.clear();  // garbage / disconnected
-  }
-  size_t pos;
-  while ((pos = rx_buf_.find('\n')) != std::string::npos) {
-    std::string line = rx_buf_.substr(0, pos);
-    rx_buf_.erase(0, pos + 1);
-    if (!line.empty() && line.back() == '\r') {
-      line.pop_back();
+  // Non-blocking read (O_NONBLOCK, VMIN=VTIME=0) into a fixed buffer; parse complete lines.
+  while (true) {
+    if (rx_len_ >= rx_buf_.size() - 1) {
+      rx_len_ = 0;  // line too long / garbage: drop it
     }
-    handle_line(line, time);
+    const ssize_t n = ::read(fd_, rx_buf_.data() + rx_len_, rx_buf_.size() - 1 - rx_len_);
+    if (n <= 0) {
+      break;
+    }
+    rx_len_ += static_cast<size_t>(n);
+  }
+  size_t start = 0;
+  for (size_t i = 0; i < rx_len_; ++i) {
+    if (rx_buf_[i] == '\n' || rx_buf_[i] == '\r') {
+      rx_buf_[i] = '\0';
+      if (i > start) {
+        handle_line(rx_buf_.data() + start, time);
+      }
+      start = i + 1;
+    }
+  }
+  if (start > 0) {  // keep the incomplete tail
+    std::memmove(rx_buf_.data(), rx_buf_.data() + start, rx_len_ - start);
+    rx_len_ -= start;
   }
 
   const double dt = period.seconds();
@@ -252,21 +301,21 @@ hardware_interface::return_type ArmSerialHardware::write(
   if (fd_ < 0) {
     return hardware_interface::return_type::ERROR;
   }
-  std::string out = "J";
-  char tmp[32];
+  char out[32 + kMaxVals * 16];
+  size_t len = 1;
+  out[0] = 'J';
   for (double q : hw_cmd_pos_) {
     if (!std::isfinite(q)) {
       return hardware_interface::return_type::OK;  // controller not ready yet
     }
-    std::snprintf(tmp, sizeof(tmp), ",%.4f", q);
-    out += tmp;
+    const int w = std::snprintf(out + len, sizeof(out) - len, ",%.4f", q);
+    if (w <= 0 || static_cast<size_t>(w) >= sizeof(out) - len) {
+      return hardware_interface::return_type::ERROR;
+    }
+    len += static_cast<size_t>(w);
   }
-  out += "\n";
-  const ssize_t w = ::write(fd_, out.data(), out.size());
-  if (w < 0 && errno != EAGAIN) {
-    RCLCPP_ERROR_THROTTLE(LOGGER, *rclcpp::Clock::make_shared(), 2000,
-      "Serial write failed: %s", std::strerror(errno));
-  }
+  out[len++] = '\n';
+  send_raw(out, len);
   return hardware_interface::return_type::OK;
 }
 

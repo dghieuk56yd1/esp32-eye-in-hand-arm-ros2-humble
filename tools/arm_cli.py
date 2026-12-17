@@ -11,6 +11,7 @@ Commands (angles in DEGREES relative to the zero pose, joint index 1..6, 6 = gri
   r               print last ultrasonic range
   s               print last state from ESP32
   sweep <i>       slowly move joint i -30..+30 deg and back (checks direction)
+  relax           cut PWM, servos go limp (support the arm by hand first!)
   q               quit
 """
 import math
@@ -33,7 +34,17 @@ class Arm:
         self.state = None
         self.range = None
         self.running = True
+        self.lock = threading.Lock()
+        self.active = False  # keep-alive only after the first command
         threading.Thread(target=self._rx, daemon=True).start()
+        threading.Thread(target=self._keepalive, daemon=True).start()
+
+    def _keepalive(self):
+        # firmware watchdog freezes the arm if no J arrives for 0.5 s
+        while self.running:
+            if self.active:
+                self.send()
+            time.sleep(0.1)
 
     def _rx(self):
         buf = b""
@@ -52,7 +63,14 @@ class Arm:
 
     def send(self):
         cmd = "J," + ",".join(f"{math.radians(d):.4f}" for d in self.q) + "\n"
-        self.ser.write(cmd.encode())
+        with self.lock:
+            self.ser.write(cmd.encode())
+        self.active = True
+
+    def relax(self):
+        self.active = False
+        with self.lock:
+            self.ser.write(b"D\n")
 
 
 def main():
@@ -79,6 +97,9 @@ def main():
             elif c == "all" and len(parts) == N + 1:
                 arm.q = [float(v) for v in parts[1:]]
                 arm.send()
+            elif c == "relax":
+                arm.relax()
+                print("servos limp; any move command re-enables them")
             elif c == "r":
                 print(f"range = {arm.range} m")
             elif c == "s":

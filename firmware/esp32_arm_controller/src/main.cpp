@@ -2,6 +2,11 @@
 //
 // PC -> ESP32:  "J,<q1>,<q2>,<q3>,<q4>,<q5>,<q6>\n"   joint targets in rad
 //               "P\n"                                  ping
+//               "H\n"                                  hold: freeze at current pose, ignore J until E
+//               "E\n"                                  enable: accept J again (re-attaches servos)
+//               "D\n"                                  detach: stop PWM, servos go limp (arm may drop!)
+// Watchdog: after the first J, if no J arrives for CMD_TIMEOUT_MS the targets are frozen
+// at the current (rate-limited) position, so a crashed PC stops the arm where it is.
 // ESP32 -> PC:  "S,<q1>,...,<q6>\n"                    currently commanded joint positions (rad, after rate limit)
 //               "R,<range_m>\n"                        ultrasonic range in m (-1 = invalid)
 //               "K\n"                                  pong
@@ -14,6 +19,10 @@ static Servo servos[NUM_JOINTS];
 static float target_deg[NUM_JOINTS];
 static float current_deg[NUM_JOINTS];
 static uint32_t last_cmd_ms = 0;
+static bool cmd_seen = false;     // watchdog armed after the first J
+static bool holding = false;      // set by H (ros2_control on_deactivate)
+static bool attached = false;
+static bool wd_tripped = false;
 
 // ---------------- servo helpers ----------------
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -26,6 +35,24 @@ static float rad_to_servo_deg(int i, float rad) {
 static float servo_deg_to_rad(int i, float deg) {
   const ServoCal &c = SERVOS[i];
   return (deg - c.zero_deg) / c.dir * PI / 180.0f;
+}
+
+static void attach_all() {
+  if (attached) return;
+  for (int i = 0; i < NUM_JOINTS; ++i) {
+    servos[i].setPeriodHertz(SERVO_FREQ_HZ);
+    servos[i].attach(SERVOS[i].pin, SERVOS[i].min_us, SERVOS[i].max_us);
+  }
+  attached = true;
+}
+
+static void detach_all() {
+  for (int i = 0; i < NUM_JOINTS; ++i) servos[i].detach();
+  attached = false;
+}
+
+static void freeze_targets() {
+  for (int i = 0; i < NUM_JOINTS; ++i) target_deg[i] = current_deg[i];
 }
 
 static void write_servo(int i, float deg) {
@@ -87,11 +114,14 @@ static char line_buf[128];
 static size_t line_len = 0;
 
 static void handle_line(char *line) {
-  if (line[0] == 'P') {
-    Serial.print("K\n");
-    return;
+  switch (line[0]) {
+    case 'P': Serial.print("K\n"); return;
+    case 'H': holding = true; freeze_targets(); return;
+    case 'E': holding = false; attach_all(); last_cmd_ms = millis(); return;
+    case 'D': freeze_targets(); detach_all(); return;
+    default: break;
   }
-  if (line[0] != 'J' || line[1] != ',') return;
+  if (line[0] != 'J' || line[1] != ',' || holding) return;
 
   float q[NUM_JOINTS];
   int n = 0;
@@ -103,6 +133,9 @@ static void handle_line(char *line) {
   if (n != NUM_JOINTS) return;  // malformed -> ignore
   for (int i = 0; i < NUM_JOINTS; ++i) target_deg[i] = rad_to_servo_deg(i, q[i]);
   last_cmd_ms = millis();
+  cmd_seen = true;
+  wd_tripped = false;
+  attach_all();
 }
 
 static void serial_update() {
@@ -130,6 +163,7 @@ static void servo_update() {
   if (dt < 0.01f) return;  // 100 Hz
   last_us = now;
 
+  if (!attached) return;
   for (int i = 0; i < NUM_JOINTS; ++i) {
     const float step = SERVOS[i].max_speed_dps * dt;
     current_deg[i] += clampf(target_deg[i] - current_deg[i], -step, step);
@@ -162,6 +196,7 @@ void setup() {
     write_servo(i, current_deg[i]);
     delay(150);  // stagger start-up to limit inrush current on the 5 V rail
   }
+  attached = true;
 
   pinMode(US_TRIG_PIN, OUTPUT);
   pinMode(US_ECHO_PIN, INPUT);
@@ -170,7 +205,10 @@ void setup() {
 
 void loop() {
   serial_update();
-  // CMD_TIMEOUT_MS: hobby servos hold their last target by themselves, nothing to do.
+  if (cmd_seen && !wd_tripped && millis() - last_cmd_ms > CMD_TIMEOUT_MS) {
+    freeze_targets();  // PC silent: stop where we are (servos keep holding torque)
+    wd_tripped = true;
+  }
   servo_update();
   ultrasonic_update();
   state_update();

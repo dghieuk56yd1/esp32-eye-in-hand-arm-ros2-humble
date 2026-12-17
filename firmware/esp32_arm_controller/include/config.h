@@ -3,7 +3,7 @@
 
 // ---------------- Serial link to PC (ros2_control hardware interface) ----------------
 constexpr uint32_t SERIAL_BAUD = 115200;
-constexpr uint32_t CMD_TIMEOUT_MS = 500;   // no command -> hold last position
+constexpr uint32_t CMD_TIMEOUT_MS = 500;   // watchdog: no J for this long -> freeze at current position
 
 // ---------------- Servo PWM (ESP32 LEDC, no PCA9685) ----------------
 // Signal wires go straight to ESP32 GPIOs. Servo V+ comes from the 5 V supply,
