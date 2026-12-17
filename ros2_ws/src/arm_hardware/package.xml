@@ -3,7 +3,7 @@
 <package format="3">
   <name>arm_hardware</name>
   <version>0.1.0</version>
-  <description>ros2_control SystemInterface talking to the ESP32 + PCA9685 over serial.</description>
+  <description>ros2_control SystemInterface talking to the ESP32 (direct PWM servos) over serial.</description>
   <maintainer email="todo@todo.com">todo</maintainer>
   <license>MIT</license>
   <buildtool_depend>ament_cmake</buildtool_depend>

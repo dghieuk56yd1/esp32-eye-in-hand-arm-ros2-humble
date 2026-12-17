@@ -1,7 +1,7 @@
 # esp32-eye-in-hand-arm-ros2-humble
 
 Cánh tay robot **5 khớp + gripper**, camera **eye-in-hand**, gắp vật bằng **IBVS** (Image-Based Visual Servoing).
-ROS 2 Humble · MoveIt 2 + **MoveIt Servo** · RViz2 · **YOLO + ByteTrack** · ESP32 + PCA9685 · HC-SR04.
+ROS 2 Humble · MoveIt 2 + **MoveIt Servo** · RViz2 · **YOLO + ByteTrack** · ESP32 (PWM trực tiếp, không PCA9685) · HC-SR04.
 
 Tham chiếu: *Manipulator Control Using CSRT Algorithm in Image-Based Visual Servoing Technique and ROS 2 Tools*,
 Journal of Robotics 2026, DOI [10.1155/joro/9230273](https://onlinelibrary.wiley.com/doi/10.1155/joro/9230273).
@@ -22,12 +22,12 @@ HC-SR04 ─► ESP32 ─serial─► arm_hardware ─► /ultrasonic/range
                                               ▼
               ros2_control: JointTrajectoryController + ForwardCommandController (gripper)
                                               ▼
-              arm_hardware/ArmSerialHardware ─serial "J,q1..q6"─► ESP32 ─I2C─► PCA9685 ─► 6 servo
+              arm_hardware/ArmSerialHardware ─serial "J,q1..q6"─► ESP32 ─GPIO PWM─► 6 servo
 ```
 
 | Package | Nội dung |
 |---|---|
-| `firmware/esp32_arm_controller` | PlatformIO: PCA9685 (rate limit), HC-SR04 (interrupt, median 3), giao thức serial ASCII |
+| `firmware/esp32_arm_controller` | PlatformIO: servo PWM trực tiếp từ GPIO (ESP32Servo/LEDC, rate limit), HC-SR04 (interrupt, median 3), giao thức serial ASCII |
 | `arm_description` | URDF/xacro 5 khớp + gripper, camera + ultrasonic gắn trên tay, `ros2_control` (real / mock) |
 | `arm_hardware` | Plugin `hardware_interface::SystemInterface` qua serial; publish `/ultrasonic/range` |
 | `arm_bringup` | `controllers.yaml`, launch robot / camera / full system |
@@ -56,14 +56,20 @@ State machine: `SEARCH_GOTO → SEARCH_SWEEP → ALIGN → APPROACH → REACH �
 
 | ESP32 | Tới |
 |---|---|
-| GPIO21 / GPIO22 | PCA9685 SDA / SCL |
-| 3V3, GND | PCA9685 VCC (logic), GND |
-| GPIO5 | HC-SR04 TRIG |
+| GPIO13 | servo J1 base yaw (signal) |
+| GPIO14 | servo J2 shoulder |
+| GPIO27 | servo J3 elbow |
+| GPIO26 | servo J4 wrist pitch |
+| GPIO25 | servo J5 wrist roll |
+| GPIO33 | servo gripper |
+| GPIO4 | HC-SR04 TRIG |
 | GPIO18 | HC-SR04 ECHO **qua cầu chia áp** (1 kΩ / 2 kΩ) |
 | USB | PC (`/dev/ttyUSB0`) |
 
-- PCA9685 `V+` lấy từ nguồn servo 5–6 V (SMPS), **GND chung** với ESP32. Thêm tụ ≥ 1000 µF ở V+.
-- Kênh PCA9685: 0 base yaw, 1 shoulder, 2 elbow, 3 wrist pitch, 4 wrist roll, 5 gripper (sửa trong `firmware/.../include/config.h`).
+- Không dùng PCA9685: dây tín hiệu servo cắm thẳng GPIO, đổi chân trong `firmware/.../include/config.h`.
+- Nguồn 5 V (SMPS) cấp vào hàng V/G của board mở rộng ESP32 → nuôi cả servo và ESP32 (qua VIN/5V). **Không** cấp servo từ cổng USB hoặc chân 3V3.
+- 6 servo cỡ MG996R có thể kéo vài A khi khởi động/kẹt → dây nguồn to, đi thẳng từ SMPS vào rail servo; tụ ≥ 1000 µF sát rail; nếu ESP32 reset (brownout) khi servo chạy thì tách nguồn ESP32 (USB) khỏi rail servo, chỉ giữ **GND chung**.
+- Tín hiệu 3.3 V từ ESP32 đủ cho hầu hết servo hobby.
 - Camera + HC-SR04 gắn trên gripper, cùng hướng với ngón kẹp.
 
 ## Cài đặt (Ubuntu 22.04 + ROS 2 Humble)

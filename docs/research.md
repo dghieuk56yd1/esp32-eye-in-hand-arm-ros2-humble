@@ -24,11 +24,11 @@ Deadline: **31/12/2026** (còn ~14 ngày từ 17/12).
 | Thành phần | Nhận định | Ghi chú |
 |---|---|---|
 | MCU | ESP32 DevKit (WROOM) + expansion board | micro-ROS hoặc serial |
-| Servo driver | PCA9685 16-ch, I2C (0x40) | SDA=GPIO21, SCL=GPIO22 |
+| Servo driver | **Không dùng PCA9685** — PWM trực tiếp từ GPIO ESP32 (LEDC) | GPIO 13,14,27,26,25,33 |
 | Servo | **5 khớp + gripper** (6 servo): base yaw, shoulder, elbow, wrist pitch, wrist roll (cần xác nhận thứ tự) + gripper | không có feedback vị trí |
 | Camera | USB camera module (wide/fisheye) | đang gắn trên tấm bìa, **chưa gắn lên end-effector** |
 | Depth | HC-SR04 ultrasonic | Echo 5V → **chia áp xuống 3.3V** trước khi vào ESP32 |
-| Nguồn | SMPS ~240W | cấp V+ của PCA9685; **GND chung** với ESP32 |
+| Nguồn | SMPS ~240W, 5 V | cấp thẳng rail 5 V của board ESP32 cho servo; **GND chung** |
 
 Cần kiểm tra:
 - Arm **5 khớp** → không đặt được pose 6D tuỳ ý; MoveIt Servo TwistStamped 6D sẽ hay báo singularity/drift → dùng **JointJog** hoặc chỉ ra lệnh các trục mà arm làm được (xem mục 4). Gripper là joint/controller riêng (`gripper_controller`), không nằm trong planning group `arm`.
@@ -46,7 +46,7 @@ Cần kiểm tra:
                     │  TwistStamped hoặc JointJog
           MoveIt Servo (servo_node)
                     │  /arm_controller/joint_trajectory hoặc forward_position_controller
-          ros2_control  ── hardware_interface (serial/micro-ROS) ──► ESP32 ──I2C──► PCA9685 ──► servos
+          ros2_control  ── hardware_interface (serial/micro-ROS) ──► ESP32 ──GPIO PWM──► servos
                                                                   ESP32 ──► HC-SR04 → /ultrasonic/range
           RViz2: robot model + camera image + target marker
 ```
@@ -90,7 +90,7 @@ Servo không có encoder → hardware interface **echo lệnh làm state** (stat
 | Ngày | Việc |
 |---|---|
 | 17–18/12 | Đọc full paper; đếm DOF, đo link; gắn camera + HC-SR04 lên gripper; nối dây, GND chung |
-| 19–20/12 | URDF + RViz; MoveIt Setup Assistant; firmware ESP32 (PCA9685 + HC-SR04) |
+| 19–20/12 | URDF + RViz; MoveIt Setup Assistant; firmware ESP32 (servo PWM + HC-SR04) |
 | 21–22/12 | hardware_interface + ros2_control; chạy MoveIt plan/execute trên robot thật |
 | 23/12 | Bật MoveIt Servo, test jog bằng keyboard/joystick |
 | 24–25/12 | Camera calibration; node YOLO + ByteTrack, publish /target |
@@ -102,7 +102,7 @@ Servo không có encoder → hardware interface **echo lệnh làm state** (stat
 - Arm 5 khớp → TwistStamped 6D không khả thi → dùng JointJog hoặc twist 3D + position-only IK (`pick_ik`); KDL mặc định sẽ fail với 5-DOF khi yêu cầu full pose.
 - HC-SR04 nhiễu, vùng mù < 2 cm, chùm rộng → lọc median, chỉ tin khi target ở gần tâm ảnh.
 - Servo hobby rung/deadband → giảm gain, rate limit, lọc lệnh.
-- Sụt áp khi nhiều servo tải → tụ lớn ở V+ PCA9685, dây nguồn đủ tiết diện.
+- Sụt áp khi nhiều servo tải → tụ lớn ở rail 5 V servo, dây nguồn đủ tiết diện.
 - Camera fisheye → bắt buộc calibration/undistort.
 
 ## Nguồn tham khảo

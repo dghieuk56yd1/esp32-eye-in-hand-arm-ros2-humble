@@ -2,6 +2,6 @@
   <class name="arm_hardware/ArmSerialHardware"
          type="arm_hardware::ArmSerialHardware"
          base_class_type="hardware_interface::SystemInterface">
-    <description>5-DOF arm + gripper over ESP32 serial (PCA9685 servos, HC-SR04 range).</description>
+    <description>5-DOF arm + gripper over ESP32 serial (GPIO PWM servos, HC-SR04 range).</description>
   </class>
 </library>

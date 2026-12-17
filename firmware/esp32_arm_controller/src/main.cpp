@@ -1,4 +1,4 @@
-// ESP32 arm controller: PCA9685 servos + HC-SR04, ASCII serial protocol.
+// ESP32 arm controller: servos on ESP32 GPIO PWM (LEDC via ESP32Servo) + HC-SR04, ASCII serial protocol.
 //
 // PC -> ESP32:  "J,<q1>,<q2>,<q3>,<q4>,<q5>,<q6>\n"   joint targets in rad
 //               "P\n"                                  ping
@@ -6,11 +6,10 @@
 //               "R,<range_m>\n"                        ultrasonic range in m (-1 = invalid)
 //               "K\n"                                  pong
 #include <Arduino.h>
-#include <Wire.h>
-#include <Adafruit_PWMServoDriver.h>
+#include <ESP32Servo.h>
 #include "config.h"
 
-static Adafruit_PWMServoDriver pwm(PCA9685_ADDR);
+static Servo servos[NUM_JOINTS];
 
 static float target_deg[NUM_JOINTS];
 static float current_deg[NUM_JOINTS];
@@ -32,7 +31,7 @@ static float servo_deg_to_rad(int i, float deg) {
 static void write_servo(int i, float deg) {
   const ServoCal &c = SERVOS[i];
   const float us = c.min_us + (c.max_us - c.min_us) * deg / 180.0f;
-  pwm.writeMicroseconds(c.channel, (uint16_t)us);
+  servos[i].writeMicroseconds((int)us);
 }
 
 // ---------------- HC-SR04 (interrupt based, non blocking) ----------------
@@ -150,14 +149,18 @@ static void state_update() {
 
 void setup() {
   Serial.begin(SERIAL_BAUD);
-  Wire.begin(I2C_SDA, I2C_SCL);
-  pwm.begin();
-  pwm.setOscillatorFrequency(PCA9685_OSC_HZ);
-  pwm.setPWMFreq(SERVO_FREQ_HZ);
+  // ESP32Servo uses the LEDC timers; reserve all 4 so each servo gets a channel.
+  ESP32PWM::allocateTimer(0);
+  ESP32PWM::allocateTimer(1);
+  ESP32PWM::allocateTimer(2);
+  ESP32PWM::allocateTimer(3);
 
   for (int i = 0; i < NUM_JOINTS; ++i) {
     target_deg[i] = current_deg[i] = rad_to_servo_deg(i, 0.0f);
+    servos[i].setPeriodHertz(SERVO_FREQ_HZ);
+    servos[i].attach(SERVOS[i].pin, SERVOS[i].min_us, SERVOS[i].max_us);
     write_servo(i, current_deg[i]);
+    delay(150);  // stagger start-up to limit inrush current on the 5 V rail
   }
 
   pinMode(US_TRIG_PIN, OUTPUT);
