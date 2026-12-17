@@ -1,0 +1,32 @@
+ibvs_node:
+  ros__parameters:
+    arm_joints: [joint1, joint2, joint3, joint4, joint5]
+    locked_joints: [joint5]
+    rate: 30.0
+    auto_start: true
+
+    gain: 0.8
+    damping: 0.03
+    max_joint_vel: 0.6
+    target_offset_px: [0.0, 0.0]   # tune: pixel where the object sits when it is between the fingers
+    align_tol: 0.03
+    align_cycles: 10
+    grasp_depth: 0.08              # HC-SR04 reading when the gripper is in front of the object
+    depth_tol: 0.01
+    object_width_m: 0.06
+    range_max_age: 0.3
+    target_timeout: 0.7
+
+    reach_distance: 0.05
+    reach_speed: 0.03
+    lift_distance: 0.08
+    lift_speed: 0.05
+    pose_kp: 1.5
+    pose_tol: 0.03
+    search_pose: [0.0, 0.35, 0.9, 1.2, 0.0]
+    place_pose: [1.2, 0.2, 0.8, 1.2, 0.0]
+    sweep_amplitude: 1.2
+    sweep_speed: 0.3
+    gripper_open: 0.0
+    gripper_closed: 1.0
+    gripper_wait: 1.0

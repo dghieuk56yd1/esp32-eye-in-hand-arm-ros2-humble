@@ -1,0 +1,12 @@
+/**:
+  ros__parameters:
+    video_device: /dev/video0
+    framerate: 30.0
+    image_width: 640
+    image_height: 480
+    pixel_format: mjpeg2rgb
+    camera_name: wrist_camera
+    camera_frame_id: camera_optical_frame
+    # after `ros2 run camera_calibration cameracalibrator ...` copy the result here:
+    camera_info_url: package://arm_bringup/config/wrist_camera.yaml
+    io_method: mmap

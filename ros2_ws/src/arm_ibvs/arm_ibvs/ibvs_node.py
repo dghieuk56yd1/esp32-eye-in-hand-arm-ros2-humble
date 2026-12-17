@@ -1,0 +1,319 @@
+"""IBVS pick-and-place state machine on top of MoveIt Servo (JointJog input).
+
+SEARCH -> ALIGN (centre target) -> APPROACH (IBVS incl. depth) -> REACH (blind move along
+tool z) -> GRASP -> LIFT -> PLACE -> RELEASE -> SEARCH
+"""
+import math
+from enum import Enum
+
+import numpy as np
+import rclpy
+from control_msgs.msg import JointJog
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from sensor_msgs.msg import CameraInfo, JointState, Range
+from std_msgs.msg import Float64MultiArray, String
+from std_srvs.srv import Trigger
+from vision_msgs.msg import Detection2D
+
+from arm_ibvs.ibvs import ibvs_joint_velocity
+from arm_ibvs.kinematics import Chain, dls_pinv
+
+
+class S(Enum):
+    WAIT = 0
+    SEARCH_GOTO = 1
+    SEARCH_SWEEP = 2
+    ALIGN = 3
+    APPROACH = 4
+    REACH = 5
+    GRASP = 6
+    LIFT = 7
+    PLACE = 8
+    RELEASE = 9
+    IDLE = 10
+
+
+class IbvsNode(Node):
+    def __init__(self):
+        super().__init__("ibvs_node")
+        d = self.declare_parameter
+        d("arm_joints", ["joint1", "joint2", "joint3", "joint4", "joint5"])
+        d("locked_joints", ["joint5"])          # not used by IBVS (keeps the wrist roll fixed)
+        d("base_frame", "base_link")
+        d("camera_frame", "camera_optical_frame")
+        d("tool_frame", "tool0")
+        d("rate", 30.0)
+        d("auto_start", True)
+        # IBVS
+        d("gain", 0.8)
+        d("damping", 0.03)
+        d("max_joint_vel", 0.6)
+        d("target_offset_px", [0.0, 0.0])      # desired target pixel = principal point + offset
+        d("align_tol", 0.03)                   # normalized image error
+        d("align_cycles", 10)
+        d("grasp_depth", 0.08)                 # m, Z* (sensor -> object) at end of APPROACH
+        d("depth_tol", 0.01)
+        d("object_width_m", 0.06)              # fallback depth from bbox width when range invalid
+        d("range_max_age", 0.3)
+        d("target_timeout", 0.7)
+        # motions
+        d("reach_distance", 0.05)              # blind move along tool z after APPROACH
+        d("reach_speed", 0.03)
+        d("lift_distance", 0.08)
+        d("lift_speed", 0.05)
+        d("pose_kp", 1.5)
+        d("pose_tol", 0.03)
+        d("search_pose", [0.0, 0.35, 0.9, 1.2, 0.0])
+        d("place_pose", [1.2, 0.2, 0.8, 1.2, 0.0])
+        d("sweep_amplitude", 1.2)
+        d("sweep_speed", 0.3)
+        d("gripper_open", 0.0)
+        d("gripper_closed", 1.0)
+        d("gripper_wait", 1.0)
+        # topics
+        d("jog_topic", "/servo_node/delta_joint_cmds")
+        d("gripper_topic", "/gripper_controller/commands")
+        d("start_servo_service", "/servo_node/start_servo")
+        g = lambda n: self.get_parameter(n).value  # noqa: E731
+        self.g = g
+
+        self.arm_joints = list(g("arm_joints"))
+        self.ibvs_joints = [j for j in self.arm_joints if j not in g("locked_joints")]
+        self.q = {}
+        self.cam_chain = None
+        self.tool_chain = None
+        self.fx = self.fy = None
+        self.cx = self.cy = None
+        self.target = None
+        self.target_t = -1e9
+        self.range = None
+        self.range_t = -1e9
+
+        self.state = S.WAIT
+        self.state_t = self.now()
+        self.align_count = 0
+        self.motion_end = 0.0
+        self.servo_started = False
+        self.enabled = bool(g("auto_start"))
+
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(String, "/robot_description", self.on_urdf, latched)
+        self.create_subscription(JointState, "/joint_states", self.on_js, 10)
+        self.create_subscription(CameraInfo, "/camera/camera_info", self.on_info,
+                                 qos_profile_sensor_data)
+        self.create_subscription(Detection2D, "/vision/target", self.on_target, 10)
+        self.create_subscription(Range, "/ultrasonic/range", self.on_range, qos_profile_sensor_data)
+
+        self.pub_jog = self.create_publisher(JointJog, g("jog_topic"), 10)
+        self.pub_grip = self.create_publisher(Float64MultiArray, g("gripper_topic"), 10)
+        self.pub_state = self.create_publisher(String, "/ibvs/state", 10)
+        self.servo_cli = self.create_client(Trigger, g("start_servo_service"))
+        self.create_service(Trigger, "~/start", self.srv_start)
+        self.create_service(Trigger, "~/stop", self.srv_stop)
+
+        self.create_timer(1.0 / g("rate"), self.step)
+        self.get_logger().info("IBVS node up, waiting for robot_description / joint_states")
+
+    # ------------------------------------------------------------------ callbacks
+    def now(self) -> float:
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def on_urdf(self, msg: String):
+        try:
+            self.cam_chain = Chain(msg.data, self.g("base_frame"), self.g("camera_frame"))
+            self.tool_chain = Chain(msg.data, self.g("base_frame"), self.g("tool_frame"))
+        except ValueError as exc:
+            self.get_logger().error(f"URDF chain error: {exc}")
+
+    def on_js(self, msg: JointState):
+        for n, p in zip(msg.name, msg.position):
+            self.q[n] = p
+
+    def on_info(self, msg: CameraInfo):
+        if msg.k[0] > 0:
+            self.fx, self.fy, self.cx, self.cy = msg.k[0], msg.k[4], msg.k[2], msg.k[5]
+
+    def on_target(self, msg: Detection2D):
+        self.target = msg
+        self.target_t = self.now()
+
+    def on_range(self, msg: Range):
+        if math.isfinite(msg.range) and msg.min_range <= msg.range <= msg.max_range:
+            self.range = msg.range
+            self.range_t = self.now()
+
+    def srv_start(self, _req, res):
+        self.enabled = True
+        self.set_state(S.SEARCH_GOTO)
+        res.success = True
+        return res
+
+    def srv_stop(self, _req, res):
+        self.enabled = False
+        self.set_state(S.IDLE)
+        res.success = True
+        return res
+
+    # ------------------------------------------------------------------ helpers
+    def set_state(self, s: S):
+        if s != self.state:
+            self.get_logger().info(f"{self.state.name} -> {s.name}")
+        self.state = s
+        self.state_t = self.now()
+        self.align_count = 0
+
+    def ready(self) -> bool:
+        return (self.cam_chain is not None and self.fx is not None
+                and all(j in self.q for j in self.arm_joints))
+
+    def target_fresh(self) -> bool:
+        return self.target is not None and self.now() - self.target_t < self.g("target_timeout")
+
+    def depth(self) -> float:
+        if self.now() - self.range_t < self.g("range_max_age"):
+            return self.range
+        # fallback: pinhole size model
+        w = max(self.target.bbox.size_x, 1.0)
+        return self.fx * self.g("object_width_m") / w
+
+    def features(self):
+        t = self.target.bbox.center.position
+        off = self.g("target_offset_px")
+        x = (t.x - self.cx) / self.fx
+        y = (t.y - self.cy) / self.fy
+        x_star = off[0] / self.fx
+        y_star = off[1] / self.fy
+        return np.array([x, y, self.depth()]), np.array([x_star, y_star, self.g("grasp_depth")])
+
+    def jog(self, names, vels):
+        m = JointJog()
+        m.header.stamp = self.get_clock().now().to_msg()
+        m.header.frame_id = self.g("base_frame")
+        m.joint_names = list(names)
+        m.velocities = [float(v) for v in vels]
+        self.pub_jog.publish(m)
+
+    def stop(self):
+        self.jog(self.arm_joints, [0.0] * len(self.arm_joints))
+
+    def goto_pose(self, pose) -> bool:
+        """P-control toward a joint pose through Servo; returns True when reached."""
+        err = np.array(pose) - np.array([self.q[j] for j in self.arm_joints])
+        if np.max(np.abs(err)) < self.g("pose_tol"):
+            self.stop()
+            return True
+        v = np.clip(self.g("pose_kp") * err, -self.g("max_joint_vel"), self.g("max_joint_vel"))
+        self.jog(self.arm_joints, v)
+        return False
+
+    def move_linear(self, v_lin, frame: str):
+        """Translate the tool with velocity v_lin (3,) in 'tool' or 'base' frame."""
+        jac = self.tool_chain.jacobian(self.q, self.ibvs_joints, frame="tip" if frame == "tool" else "base")
+        qd = dls_pinv(jac[:3], self.g("damping")) @ np.asarray(v_lin)
+        qd = np.clip(qd, -self.g("max_joint_vel"), self.g("max_joint_vel"))
+        self.jog(self.ibvs_joints, qd)
+
+    def gripper(self, value: float):
+        self.pub_grip.publish(Float64MultiArray(data=[float(value)]))
+
+    # ------------------------------------------------------------------ main loop
+    def step(self):
+        self.pub_state.publish(String(data=self.state.name))
+        if not self.servo_started:
+            if self.servo_cli.service_is_ready():
+                self.servo_cli.call_async(Trigger.Request())
+                self.servo_started = True
+                self.get_logger().info("MoveIt Servo start requested")
+            return
+        if not self.enabled or not self.ready():
+            return
+
+        st, t_in = self.state, self.now() - self.state_t
+
+        if st in (S.WAIT, S.IDLE):
+            if self.enabled and st == S.WAIT:
+                self.gripper(self.g("gripper_open"))
+                self.set_state(S.SEARCH_GOTO)
+
+        elif st == S.SEARCH_GOTO:
+            if self.goto_pose(self.g("search_pose")):
+                self.set_state(S.SEARCH_SWEEP)
+
+        elif st == S.SEARCH_SWEEP:
+            if self.target_fresh():
+                self.stop()
+                self.set_state(S.ALIGN)
+                return
+            a, w = self.g("sweep_amplitude"), self.g("sweep_speed")
+            goal = list(self.g("search_pose"))
+            goal[0] = a * math.sin(w * t_in)
+            self.goto_pose(goal)
+
+        elif st in (S.ALIGN, S.APPROACH):
+            if not self.target_fresh():
+                self.stop()
+                self.set_state(S.SEARCH_SWEEP)
+                return
+            s, s_star = self.features()
+            weights = (1.0, 1.0, 0.0) if st == S.ALIGN else (1.0, 1.0, 1.0)
+            jc = self.cam_chain.jacobian(self.q, self.ibvs_joints, frame="tip")
+            qd, e = ibvs_joint_velocity(s, s_star, jc, self.g("gain"), weights,
+                                        self.g("damping"), self.g("max_joint_vel"))
+            self.jog(self.ibvs_joints, qd)
+
+            centred = abs(e[0]) < self.g("align_tol") and abs(e[1]) < self.g("align_tol")
+            self.align_count = self.align_count + 1 if centred else 0
+            if st == S.ALIGN and self.align_count >= self.g("align_cycles"):
+                self.set_state(S.APPROACH)
+            elif st == S.APPROACH and centred and abs(e[2]) < self.g("depth_tol"):
+                self.stop()
+                self.motion_end = self.now() + self.g("reach_distance") / self.g("reach_speed")
+                self.set_state(S.REACH)
+
+        elif st == S.REACH:
+            if self.now() < self.motion_end:
+                self.move_linear([0.0, 0.0, self.g("reach_speed")], "tool")
+            else:
+                self.stop()
+                self.gripper(self.g("gripper_closed"))
+                self.set_state(S.GRASP)
+
+        elif st == S.GRASP:
+            self.stop()
+            if t_in > self.g("gripper_wait"):
+                self.motion_end = self.now() + self.g("lift_distance") / self.g("lift_speed")
+                self.set_state(S.LIFT)
+
+        elif st == S.LIFT:
+            if self.now() < self.motion_end:
+                self.move_linear([0.0, 0.0, self.g("lift_speed")], "base")
+            else:
+                self.set_state(S.PLACE)
+
+        elif st == S.PLACE:
+            if self.goto_pose(self.g("place_pose")):
+                self.gripper(self.g("gripper_open"))
+                self.set_state(S.RELEASE)
+
+        elif st == S.RELEASE:
+            self.stop()
+            if t_in > self.g("gripper_wait"):
+                self.target = None
+                self.set_state(S.SEARCH_GOTO)
+
+
+def main():
+    rclpy.init()
+    node = IbvsNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()

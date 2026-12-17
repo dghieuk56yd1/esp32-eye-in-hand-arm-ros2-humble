@@ -1,0 +1,13 @@
+yolo_tracker:
+  ros__parameters:
+    image_topic: /camera/image_raw
+    model: yolov8n.pt            # or a fine-tuned best.pt (absolute path)
+    device: cpu                  # "0" for CUDA GPU
+    imgsz: 640
+    conf: 0.4
+    iou: 0.5
+    tracker: bytetrack.yaml      # ultralytics built-in ByteTrack config
+    # COCO class names to pick; [""] = any class
+    target_classes: ["bottle", "cup", "sports ball", "apple", "orange"]
+    lost_timeout: 1.0            # s without the locked ID before choosing a new target
+    publish_debug_image: true

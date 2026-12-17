@@ -1,0 +1,139 @@
+<?xml version="1.0"?>
+<!-- 5-DOF arm + gripper, eye-in-hand camera + HC-SR04 on the gripper.
+     All lengths are PLACEHOLDERS: measure the real arm and update the properties below. -->
+<robot name="arm" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="use_mock_hardware" default="false"/>
+  <xacro:arg name="serial_port" default="/dev/ttyUSB0"/>
+
+  <!-- ===== dimensions (m) ===== -->
+  <xacro:property name="base_h"   value="0.070"/>
+  <xacro:property name="base_r"   value="0.060"/>
+  <xacro:property name="shoulder_h" value="0.030"/>
+  <xacro:property name="upper_l"  value="0.120"/>
+  <xacro:property name="fore_l"   value="0.120"/>
+  <xacro:property name="wrist_l"  value="0.050"/>
+  <xacro:property name="hand_l"   value="0.060"/>
+  <xacro:property name="tool_l"   value="0.090"/>  <!-- wrist_roll axis -> between finger tips -->
+  <xacro:property name="cam_x"    value="0.040"/>  <!-- camera offset from hand axis -->
+  <xacro:property name="cam_z"    value="0.020"/>
+  <xacro:property name="link_r"   value="0.020"/>
+
+  <xacro:property name="vel" value="1.5"/>
+  <xacro:property name="eff" value="2.0"/>
+
+  <material name="white"><color rgba="0.95 0.95 0.95 1"/></material>
+  <material name="black"><color rgba="0.1 0.1 0.1 1"/></material>
+
+  <xacro:macro name="cyl_link" params="name length radius material">
+    <link name="${name}">
+      <visual>
+        <origin xyz="0 0 ${length/2}"/>
+        <geometry><cylinder length="${length}" radius="${radius}"/></geometry>
+        <material name="${material}"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 ${length/2}"/>
+        <geometry><cylinder length="${length}" radius="${radius}"/></geometry>
+      </collision>
+      <inertial>
+        <origin xyz="0 0 ${length/2}"/>
+        <mass value="0.1"/>
+        <inertia ixx="1e-4" iyy="1e-4" izz="1e-4" ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+    </link>
+  </xacro:macro>
+
+  <link name="world"/>
+  <joint name="world_joint" type="fixed">
+    <parent link="world"/><child link="base_link"/>
+  </joint>
+
+  <xacro:cyl_link name="base_link" length="${base_h}" radius="${base_r}" material="black"/>
+  <xacro:cyl_link name="link1" length="${shoulder_h}" radius="${link_r*1.5}" material="black"/>
+  <xacro:cyl_link name="link2" length="${upper_l}" radius="${link_r}" material="white"/>
+  <xacro:cyl_link name="link3" length="${fore_l}" radius="${link_r}" material="white"/>
+  <xacro:cyl_link name="link4" length="${wrist_l}" radius="${link_r*0.8}" material="black"/>
+  <xacro:cyl_link name="link5" length="${hand_l}" radius="${link_r*0.8}" material="black"/>
+
+  <joint name="joint1" type="revolute">  <!-- base yaw -->
+    <parent link="base_link"/><child link="link1"/>
+    <origin xyz="0 0 ${base_h}"/><axis xyz="0 0 1"/>
+    <limit lower="${-pi/2}" upper="${pi/2}" velocity="${vel}" effort="${eff}"/>
+  </joint>
+  <joint name="joint2" type="revolute">  <!-- shoulder -->
+    <parent link="link1"/><child link="link2"/>
+    <origin xyz="0 0 ${shoulder_h}"/><axis xyz="0 1 0"/>
+    <limit lower="${-pi/2 + 0.17}" upper="${pi/2 - 0.17}" velocity="${vel}" effort="${eff}"/>
+  </joint>
+  <joint name="joint3" type="revolute">  <!-- elbow -->
+    <parent link="link2"/><child link="link3"/>
+    <origin xyz="0 0 ${upper_l}"/><axis xyz="0 1 0"/>
+    <limit lower="${-pi/2 + 0.17}" upper="${pi/2 - 0.17}" velocity="${vel}" effort="${eff}"/>
+  </joint>
+  <joint name="joint4" type="revolute">  <!-- wrist pitch -->
+    <parent link="link3"/><child link="link4"/>
+    <origin xyz="0 0 ${fore_l}"/><axis xyz="0 1 0"/>
+    <limit lower="${-pi/2}" upper="${pi/2}" velocity="${vel}" effort="${eff}"/>
+  </joint>
+  <joint name="joint5" type="revolute">  <!-- wrist roll -->
+    <parent link="link4"/><child link="link5"/>
+    <origin xyz="0 0 ${wrist_l}"/><axis xyz="0 0 1"/>
+    <limit lower="${-pi/2}" upper="${pi/2}" velocity="${vel}" effort="${eff}"/>
+  </joint>
+
+  <!-- gripper: one actuated finger (0 rad = open). Visual only, MoveIt does not plan it. -->
+  <link name="finger_link">
+    <visual>
+      <origin xyz="0 0 0.02"/>
+      <geometry><box size="0.01 0.02 0.04"/></geometry>
+      <material name="black"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.02"/>
+      <geometry><box size="0.01 0.02 0.04"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="0.02"/>
+      <inertia ixx="1e-5" iyy="1e-5" izz="1e-5" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <joint name="gripper_joint" type="revolute">
+    <parent link="link5"/><child link="finger_link"/>
+    <origin xyz="0.015 0 ${hand_l}"/><axis xyz="0 1 0"/>
+    <limit lower="0.0" upper="1.1" velocity="3.0" effort="${eff}"/>
+  </joint>
+
+  <!-- tool center point (between finger tips), z = approach direction -->
+  <link name="tool0"/>
+  <joint name="tool0_joint" type="fixed">
+    <parent link="link5"/><child link="tool0"/>
+    <origin xyz="0 0 ${tool_l}"/>
+  </joint>
+
+  <!-- eye-in-hand camera: camera_link x-axis = approach direction (tool z) -->
+  <link name="camera_link">
+    <visual>
+      <geometry><box size="0.015 0.03 0.03"/></geometry>
+      <material name="black"/>
+    </visual>
+  </link>
+  <joint name="camera_joint" type="fixed">
+    <parent link="link5"/><child link="camera_link"/>
+    <origin xyz="${cam_x} 0 ${cam_z}" rpy="0 ${-pi/2} 0"/>
+  </joint>
+  <link name="camera_optical_frame"/>
+  <joint name="camera_optical_joint" type="fixed">
+    <parent link="camera_link"/><child link="camera_optical_frame"/>
+    <origin rpy="${-pi/2} 0 ${-pi/2}"/>
+  </joint>
+
+  <!-- HC-SR04, same direction as camera -->
+  <link name="ultrasonic_link"/>
+  <joint name="ultrasonic_joint" type="fixed">
+    <parent link="link5"/><child link="ultrasonic_link"/>
+    <origin xyz="${cam_x} 0 ${cam_z + 0.03}" rpy="0 ${-pi/2} 0"/>
+  </joint>
+
+  <xacro:include filename="$(find arm_description)/urdf/arm.ros2_control.xacro"/>
+  <xacro:arm_ros2_control use_mock_hardware="$(arg use_mock_hardware)" serial_port="$(arg serial_port)"/>
+</robot>

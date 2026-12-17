@@ -1,0 +1,65 @@
+#pragma once
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "hardware_interface/handle.hpp"
+#include "hardware_interface/hardware_info.hpp"
+#include "hardware_interface/system_interface.hpp"
+#include "hardware_interface/types/hardware_interface_return_values.hpp"
+#include "rclcpp/rclcpp.hpp"
+#include "rclcpp_lifecycle/state.hpp"
+#include "realtime_tools/realtime_publisher.h"
+#include "sensor_msgs/msg/range.hpp"
+
+namespace arm_hardware
+{
+
+/// Serial protocol (see firmware/esp32_arm_controller/src/main.cpp):
+///   PC -> ESP32: "J,q1,...,qN\n"   joint targets [rad]
+///   ESP32 -> PC: "S,q1,...,qN\n"   commanded positions after rate limiting [rad]
+///                "R,range\n"       HC-SR04 range [m], -1 = invalid
+/// Hobby servos have no encoder: "S" is the best available state estimate.
+class ArmSerialHardware : public hardware_interface::SystemInterface
+{
+public:
+  RCLCPP_SHARED_PTR_DEFINITIONS(ArmSerialHardware)
+
+  hardware_interface::CallbackReturn on_init(const hardware_interface::HardwareInfo & info) override;
+  hardware_interface::CallbackReturn on_configure(const rclcpp_lifecycle::State & previous_state) override;
+  hardware_interface::CallbackReturn on_cleanup(const rclcpp_lifecycle::State & previous_state) override;
+  hardware_interface::CallbackReturn on_activate(const rclcpp_lifecycle::State & previous_state) override;
+  hardware_interface::CallbackReturn on_deactivate(const rclcpp_lifecycle::State & previous_state) override;
+
+  std::vector<hardware_interface::StateInterface> export_state_interfaces() override;
+  std::vector<hardware_interface::CommandInterface> export_command_interfaces() override;
+
+  hardware_interface::return_type read(const rclcpp::Time & time, const rclcpp::Duration & period) override;
+  hardware_interface::return_type write(const rclcpp::Time & time, const rclcpp::Duration & period) override;
+
+private:
+  bool open_port();
+  void close_port();
+  void handle_line(const std::string & line, const rclcpp::Time & time);
+
+  std::string port_;
+  int baud_{115200};
+  int fd_{-1};
+  std::string rx_buf_;
+
+  std::vector<double> hw_cmd_pos_;
+  std::vector<double> hw_state_pos_;
+  std::vector<double> hw_state_vel_;
+  std::vector<double> prev_state_pos_;
+  bool got_state_{false};
+
+  // ultrasonic publisher (hardware plugins have no node of their own)
+  std::string range_topic_;
+  std::string range_frame_;
+  rclcpp::Node::SharedPtr range_node_;
+  rclcpp::Publisher<sensor_msgs::msg::Range>::SharedPtr range_pub_;
+  std::unique_ptr<realtime_tools::RealtimePublisher<sensor_msgs::msg::Range>> rt_range_pub_;
+};
+
+}  // namespace arm_hardware

@@ -1,0 +1,48 @@
+#pragma once
+#include <Arduino.h>
+
+// ---------------- Serial link to PC (ros2_control hardware interface) ----------------
+constexpr uint32_t SERIAL_BAUD = 115200;
+constexpr uint32_t CMD_TIMEOUT_MS = 500;   // no command -> hold last position
+
+// ---------------- I2C / PCA9685 ----------------
+constexpr int I2C_SDA = 21;
+constexpr int I2C_SCL = 22;
+constexpr uint8_t PCA9685_ADDR = 0x40;
+constexpr float SERVO_FREQ_HZ = 50.0f;
+constexpr float PCA9685_OSC_HZ = 25000000.0f;  // calibrate per board (24.5M..26M)
+
+// ---------------- HC-SR04 ----------------
+// ECHO is 5 V: use a divider (e.g. 1k / 2k) before the ESP32 pin.
+constexpr int US_TRIG_PIN = 5;
+constexpr int US_ECHO_PIN = 18;
+constexpr uint32_t US_PERIOD_MS = 50;      // 20 Hz
+constexpr float US_MAX_RANGE_M = 2.0f;
+constexpr float US_MIN_RANGE_M = 0.02f;
+
+// ---------------- Joints ----------------
+// Order MUST match the ros2_control joint order in arm.ros2_control.xacro:
+// joint1 base_yaw, joint2 shoulder, joint3 elbow, joint4 wrist_pitch, joint5 wrist_roll, gripper_joint
+constexpr int NUM_JOINTS = 6;
+
+struct ServoCal {
+  uint8_t channel;      // PCA9685 channel
+  float zero_deg;       // servo angle (deg) when joint = 0 rad
+  float dir;            // +1 / -1
+  float min_deg;        // mechanical limit (servo deg)
+  float max_deg;
+  uint16_t min_us;      // pulse at 0 deg
+  uint16_t max_us;      // pulse at 180 deg
+  float max_speed_dps;  // rate limit (servo deg / s)
+};
+
+// TODO: calibrate each servo on the real arm (see README "Calibration").
+constexpr ServoCal SERVOS[NUM_JOINTS] = {
+  // ch  zero  dir   min   max   min_us max_us speed
+  {  0,  90.f, 1.f,  0.f, 180.f, 500,  2500,  90.f },  // joint1 base_yaw
+  {  1,  90.f, 1.f, 10.f, 170.f, 500,  2500,  60.f },  // joint2 shoulder
+  {  2,  90.f, 1.f, 10.f, 170.f, 500,  2500,  90.f },  // joint3 elbow
+  {  3,  90.f, 1.f,  0.f, 180.f, 500,  2500, 120.f },  // joint4 wrist_pitch
+  {  4,  90.f, 1.f,  0.f, 180.f, 500,  2500, 120.f },  // joint5 wrist_roll
+  {  5,  30.f, 1.f, 30.f,  95.f, 500,  2500, 180.f },  // gripper_joint (0 rad = open)
+};
