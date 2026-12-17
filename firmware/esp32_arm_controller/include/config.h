@@ -34,6 +34,7 @@ struct ServoCal {
   float max_speed_dps;  // rate limit (servo deg / s)
 };
 
+// Servos: MG90S (typ. 500-2400 us for ~180 deg; some clones only ~0-170 deg).
 // TODO: calibrate each servo on the real arm (see README "Calibration").
 constexpr ServoCal SERVOS[NUM_JOINTS] = {
   // pin zero  dir   min   max   min_us max_us speed
