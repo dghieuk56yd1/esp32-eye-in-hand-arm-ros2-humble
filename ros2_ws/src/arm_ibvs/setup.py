@@ -21,5 +21,6 @@ setup(
     license="MIT",
     entry_points={"console_scripts": [
         "ibvs_node = arm_ibvs.ibvs_node:main",
+        "arm_teleop = arm_ibvs.teleop_node:main",
     ]},
 )
