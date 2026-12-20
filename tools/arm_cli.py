@@ -33,7 +33,7 @@ from pathlib import Path
 import serial
 
 N = 6
-NAMES = ["J1 base", "J2 shoulder", "J3 elbow", "J4 wrist pitch", "J5 wrist roll", "gripper"]
+NAMES = ["J1 base", "J2 shoulder", "J3 elbow", "J4 wrist roll", "J5 wrist pitch", "gripper"]
 
 
 CONFIG = Path(__file__).resolve().parent.parent / "firmware/esp32_arm_controller/include/config.h"

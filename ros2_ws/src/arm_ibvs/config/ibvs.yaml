@@ -1,7 +1,7 @@
 ibvs_node:
   ros__parameters:
     arm_joints: [joint1, joint2, joint3, joint4, joint5]
-    locked_joints: [joint5]
+    locked_joints: [joint4]        # wrist roll stays fixed during IBVS
     rate: 30.0
     auto_start: true
 
@@ -23,8 +23,8 @@ ibvs_node:
     lift_speed: 0.05
     pose_kp: 1.5
     pose_tol: 0.03
-    search_pose: [0.0, 0.35, 0.9, 1.2, 0.0]
-    place_pose: [1.2, 0.2, 0.8, 1.2, 0.0]
+    search_pose: [0.0, 0.35, 0.9, 0.0, 1.2]   # [J1 base, J2, J3, J4 roll, J5 pitch]
+    place_pose: [1.2, 0.2, 0.8, 0.0, 1.2]
     sweep_amplitude: 1.2
     sweep_speed: 0.3
     gripper_open: 0.0

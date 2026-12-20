@@ -3,7 +3,7 @@
   ros2 run arm_ibvs arm_teleop
 
 Keys:
-  1..5      select joint (J1 base, J2 shoulder, J3 elbow, J4 wrist pitch, J5 wrist roll)
+  1..5      select joint (J1 base, J2 shoulder, J3 elbow, J4 wrist roll, J5 wrist pitch)
   w / s     move selected joint + / - (while held; release = stop)
   + / -     speed up / down
   o / c     gripper open / close

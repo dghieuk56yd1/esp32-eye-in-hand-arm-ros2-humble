@@ -9,7 +9,10 @@
            4 | +pi/2 |   0    | 25.5
            5 |   0   |   0    | 61
      Here the zero pose is "arm straight up", so a2/a3 become offsets along z.
-     Check against the real arm with a ruler and adjust if your printed parts differ. -->
+     THIS ARM (differs from the paper): after the elbow comes the wrist ROLL (joint4, about the
+     forearm axis), then the wrist PITCH (joint5), then the gripper.
+     The roll joint's position along the forearm does not change the kinematics; only
+     elbow -> pitch axis and pitch axis -> gripping point matter (MEASURE both on the real arm). -->
 <robot name="arm" xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:arg name="use_mock_hardware" default="false"/>
   <xacro:arg name="serial_port" default="/dev/ttyUSB0"/>
@@ -19,11 +22,11 @@
   <xacro:property name="base_r"   value="0.060"/>
   <xacro:property name="shoulder_h" value="0.0325"/>
   <xacro:property name="upper_l"  value="0.1125"/> <!-- a2: shoulder -> elbow -->
-  <xacro:property name="fore_l"   value="0.088"/>  <!-- a3: elbow -> wrist pitch -->
-  <xacro:property name="wrist_l"  value="0.0255"/> <!-- d4: wrist pitch -> wrist roll -->
+  <xacro:property name="roll_off" value="0.040"/>  <!-- elbow -> wrist roll servo (visual only) -->
+  <xacro:property name="fore_l"   value="0.088"/>  <!-- elbow axis -> wrist pitch axis   TODO measure -->
   <xacro:property name="hand_l"   value="0.040"/>  <!-- visual only -->
-  <xacro:property name="tool_l"   value="0.061"/>  <!-- d5: wrist roll -> gripping point -->
-  <!-- reach shoulder -> tool0 = 112.5 + 88 + 25.5 + 61 = 287 mm (paper: ~280 mm) -->
+  <xacro:property name="tool_l"   value="0.0865"/> <!-- wrist pitch axis -> gripping point TODO measure -->
+  <!-- placeholder reach shoulder -> tool0 = 112.5 + 88 + 86.5 = 287 mm (paper: ~280 mm) -->
   <xacro:property name="cam_x"    value="0.030"/>  <!-- camera/sonar offset from gripper axis (Fig. 3b: 30 mm) -->
   <xacro:property name="cam_z"    value="0.020"/>
   <xacro:property name="link_r"   value="0.020"/>
@@ -66,8 +69,8 @@
   <xacro:cyl_link name="base_link" length="${base_h}" radius="${base_r}" material="black" mass="0.3"/>
   <xacro:cyl_link name="link1" length="${shoulder_h}" radius="${link_r*1.5}" material="black" mass="${0.04 + m_mg996r}"/>
   <xacro:cyl_link name="link2" length="${upper_l}" radius="${link_r}" material="white" mass="${0.04 + m_mg996r}"/>
-  <xacro:cyl_link name="link3" length="${fore_l}" radius="${link_r}" material="white" mass="${0.03 + m_mg90s}"/>
-  <xacro:cyl_link name="link4" length="${wrist_l}" radius="${link_r*0.8}" material="black" mass="${0.02 + m_mg90s}"/>
+  <xacro:cyl_link name="link3" length="${roll_off}" radius="${link_r}" material="white" mass="${0.02 + m_mg90s}"/>
+  <xacro:cyl_link name="link4" length="${fore_l - roll_off}" radius="${link_r}" material="white" mass="${0.03 + m_mg90s}"/>
   <xacro:cyl_link name="link5" length="${hand_l}" radius="${link_r*0.8}" material="black" mass="${0.04 + m_mg90s}"/>
 
   <joint name="joint1" type="revolute">  <!-- base yaw -->
@@ -85,14 +88,14 @@
     <origin xyz="0 0 ${upper_l}"/><axis xyz="0 1 0"/>
     <limit lower="${-pi/2 + 0.17}" upper="${pi/2 - 0.17}" velocity="${vel}" effort="${eff_big}"/>
   </joint>
-  <joint name="joint4" type="revolute">  <!-- wrist pitch -->
+  <joint name="joint4" type="revolute">  <!-- wrist ROLL (about the forearm) -->
     <parent link="link3"/><child link="link4"/>
-    <origin xyz="0 0 ${fore_l}"/><axis xyz="0 1 0"/>
+    <origin xyz="0 0 ${roll_off}"/><axis xyz="0 0 1"/>
     <limit lower="${-pi/2}" upper="${pi/2}" velocity="${vel}" effort="${eff_small}"/>
   </joint>
-  <joint name="joint5" type="revolute">  <!-- wrist roll -->
+  <joint name="joint5" type="revolute">  <!-- wrist PITCH -->
     <parent link="link4"/><child link="link5"/>
-    <origin xyz="0 0 ${wrist_l}"/><axis xyz="0 0 1"/>
+    <origin xyz="0 0 ${fore_l - roll_off}"/><axis xyz="0 1 0"/>
     <limit lower="${-pi/2}" upper="${pi/2}" velocity="${vel}" effort="${eff_small}"/>
   </joint>
 
