@@ -1,9 +1,31 @@
-# Kế hoạch theo buổi (18/12 → 31/12/2026)
+# Kế hoạch theo buổi (cập nhật 20/12/2026)
 
-Mỗi buổi ~3–4 h. **Xong** = điều kiện để sang buổi sau. Nếu chưa đạt, buổi sau làm tiếp, dùng buổi dự phòng (B12) để bù.
+Dự án chia 2 phần làm song song, ghép lại ở cuối:
 
-| Buổi | Ngày | Mục tiêu |
+| Phần | Nội dung | Cần camera trên tay? |
 |---|---|---|
+| **A. Cánh tay** | servo, calibrate, URDF, ros2_control, MoveIt, MoveIt Servo, gắp theo tư thế đặt sẵn | Không |
+| **B. Camera + độ sâu** | camera USB, calibrate camera, YOLO + ByteTrack, HC-SR04 | Không (test trên bàn trước) |
+| **C. Ghép** | gắn camera + HC-SR04 lên tay, IBVS, gắp tự động, thí nghiệm | Có |
+
+| Mốc | Ngày | Phần | Mục tiêu |
+|---|---|---|---|
+| A1 | 20/12 | A | Calibrate 6 servo (vị trí 0, chiều +, tầm kẹp) bằng `arm_cli` |
+| A2 | 20–21/12 | A | colcon build, MoveIt mock, RViz khớp robot thật |
+| A3 | 21–22/12 | A | MoveIt plan/execute + MoveIt Servo jog trên robot thật; chọn search/place pose |
+| A4 | 23/12 | A | Gắp theo tư thế đặt sẵn (không camera) — demo dự phòng |
+| B1 | song song | B | Camera USB trên bàn: usb_cam, calibrate bằng bàn cờ (`docs/checkerboard_8x6_25mm.svg`) |
+| B2 | song song | B | YOLO + ByteTrack trên ảnh camera, chọn vật COCO |
+| B3 | song song | B | HC-SR04: sửa nguồn 5 V + chia áp, đo 5–30 cm |
+| C1 | 24/12 | C | Gắn camera + HC-SR04 lên tay, đo offset → URDF |
+| C2 | 25–26/12 | C | IBVS ALIGN → APPROACH → gắp |
+| C3 | 27/12 | C | Pick & place đầy đủ |
+| C4 | 28/12 | C | Thí nghiệm, số liệu |
+| — | 29–31/12 | | Báo cáo, video, dự phòng |
+
+Chi tiết từng bước của các buổi cũ bên dưới vẫn dùng được (B1–B4 ≈ phần A, B5–B6 ≈ phần B, B7–B10 ≈ phần C).
+
+---|---|---|
 | B1 | 18/12 | Đấu nối, nạp firmware, set zero servo |
 | B2 | 19/12 | Calibrate servo + đo link → URDF khớp robot thật |
 | B3 | 20/12 | ros2_control + MoveIt plan/execute trên robot thật |
