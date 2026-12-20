@@ -114,7 +114,8 @@
   </link>
   <joint name="gripper_joint" type="revolute">
     <parent link="link5"/><child link="finger_link"/>
-    <origin xyz="0.015 0 ${hand_l}"/><axis xyz="0 1 0"/>
+    <!-- J5 zero pose: fingers left/right (along y), so the finger opens about x -->
+    <origin xyz="0 0.015 ${hand_l}"/><axis xyz="1 0 0"/>
     <limit lower="0.0" upper="1.1" velocity="3.0" effort="${eff_small}"/>
   </joint>
 
