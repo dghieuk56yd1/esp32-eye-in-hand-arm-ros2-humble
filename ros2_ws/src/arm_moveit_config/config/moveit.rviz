@@ -20,6 +20,9 @@ Visualization Manager:
       Planning Request:
         Planning Group: arm
         Interactive Marker Size: 0.1
+        Query Start State: false
+        Query Goal State: true
+        Goal State Alpha: 0.35
       Scene Robot:
         Show Robot Visual: true
       Planned Path:

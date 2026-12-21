@@ -40,7 +40,36 @@
   <xacro:property name="m_mg90s"   value="0.0134"/>
 
   <material name="white"><color rgba="0.95 0.95 0.95 1"/></material>
-  <material name="black"><color rgba="0.1 0.1 0.1 1"/></material>
+  <material name="black"><color rgba="0.12 0.12 0.12 1"/></material>
+  <material name="dark"><color rgba="0.25 0.25 0.27 1"/></material>
+  <material name="orange"><color rgba="1.0 0.5 0.1 1"/></material>
+  <material name="red"><color rgba="0.75 0.12 0.12 1"/></material>
+  <material name="green"><color rgba="0.62 0.76 0.45 1"/></material>
+  <material name="silver"><color rgba="0.78 0.78 0.8 1"/></material>
+
+  <!-- visual-only helpers (collision stays a simple cylinder per link) -->
+  <xacro:macro name="vbox" params="xyz size mat rpy:='0 0 0'">
+    <visual><origin xyz="${xyz}" rpy="${rpy}"/><geometry><box size="${size}"/></geometry><material name="${mat}"/></visual>
+  </xacro:macro>
+  <xacro:macro name="vcyl" params="xyz r l mat rpy:='0 0 0'">
+    <visual><origin xyz="${xyz}" rpy="${rpy}"/><geometry><cylinder radius="${r}" length="${l}"/></geometry><material name="${mat}"/></visual>
+  </xacro:macro>
+
+  <!-- link with detailed visuals (block) + simple collision cylinder -->
+  <xacro:macro name="arm_link" params="name length radius mass **visuals">
+    <link name="${name}">
+      <xacro:insert_block name="visuals"/>
+      <collision>
+        <origin xyz="0 0 ${length/2}"/>
+        <geometry><cylinder length="${length}" radius="${radius}"/></geometry>
+      </collision>
+      <inertial>
+        <origin xyz="0 0 ${length/2}"/>
+        <mass value="${mass}"/>
+        <inertia ixx="1e-4" iyy="1e-4" izz="1e-4" ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+    </link>
+  </xacro:macro>
 
   <xacro:macro name="cyl_link" params="name length radius material mass:=0.05">
     <link name="${name}">
@@ -68,12 +97,57 @@
     <parent link="world"/><child link="base_link"/>
   </joint>
 
-  <xacro:cyl_link name="base_link" length="${base_h}" radius="${base_r}" material="black" mass="0.3"/>
-  <xacro:cyl_link name="link1" length="${shoulder_h}" radius="${link_r*1.5}" material="black" mass="${0.04 + m_mg996r}"/>
-  <xacro:cyl_link name="link2" length="${upper_l}" radius="${link_r}" material="white" mass="${0.04 + m_mg996r}"/>
-  <xacro:cyl_link name="link3" length="${roll_off}" radius="${link_r}" material="white" mass="${0.02 + m_mg90s}"/>
-  <xacro:cyl_link name="link4" length="${fore_l - roll_off}" radius="${link_r}" material="white" mass="${0.03 + m_mg90s}"/>
-  <xacro:cyl_link name="link5" length="${hand_l}" radius="${link_r*0.8}" material="black" mass="${0.04 + m_mg90s}"/>
+  <!-- Visuals approximate the real printed arm (paper Fig. 2/3 + photos). Replace with STL meshes later. -->
+  <xacro:arm_link name="base_link" length="${base_h}" radius="${base_r}" mass="0.3">
+    <visuals>
+      <xacro:vcyl xyz="0 0 0.0225" r="0.065" l="0.045" mat="black"/>
+      <xacro:vcyl xyz="0 0 0.0525" r="0.058" l="0.015" mat="dark"/>
+    </visuals>
+  </xacro:arm_link>
+  <xacro:arm_link name="link1" length="${shoulder_h}" radius="${link_r*1.5}" mass="${0.04 + m_mg996r}">
+    <visuals>
+      <xacro:vbox xyz="0 0 0.006" size="0.05 0.075 0.012" mat="black"/>
+      <xacro:vbox xyz="0 0.032 0.026" size="0.045 0.008 0.045" mat="black"/>
+      <xacro:vbox xyz="0 -0.032 0.026" size="0.045 0.008 0.045" mat="black"/>
+      <xacro:vbox xyz="0 0 0.026" size="0.040 0.020 0.038" mat="dark"/>
+    </visuals>
+  </xacro:arm_link>
+  <xacro:arm_link name="link2" length="${upper_l}" radius="${link_r}" mass="${0.04 + m_mg996r}">
+    <visuals>
+      <xacro:vbox xyz="0 0 ${upper_l/2}" size="0.030 0.026 ${upper_l}" mat="white"/>
+      <xacro:vcyl xyz="0 0 0" rpy="${pi/2} 0 0" r="0.025" l="0.034" mat="white"/>
+      <xacro:vcyl xyz="0 0 ${upper_l}" rpy="${pi/2} 0 0" r="0.024" l="0.034" mat="white"/>
+      <xacro:vcyl xyz="0 0.019 ${upper_l}" rpy="${pi/2} 0 0" r="0.011" l="0.006" mat="orange"/>
+      <xacro:vbox xyz="0 -0.020 ${upper_l}" size="0.040 0.012 0.020" mat="black"/>
+    </visuals>
+  </xacro:arm_link>
+  <xacro:arm_link name="link3" length="${roll_off}" radius="${link_r}" mass="${0.02 + m_mg90s}">
+    <visuals>
+      <xacro:vbox xyz="0 0 ${roll_off/2}" size="0.034 0.034 ${roll_off}" mat="white"/>
+      <xacro:vbox xyz="0.0175 0 ${roll_off/2}" size="0.002 0.016 0.016" mat="black"/>
+    </visuals>
+  </xacro:arm_link>
+  <xacro:arm_link name="link4" length="${fore_l - roll_off}" radius="${link_r}" mass="${0.03 + m_mg90s}">
+    <visuals>
+      <xacro:vbox xyz="0 0 ${(fore_l - roll_off)/2 - 0.008}" size="0.030 0.030 ${fore_l - roll_off - 0.016}" mat="white"/>
+      <xacro:vcyl xyz="0 0 ${fore_l - roll_off}" rpy="${pi/2} 0 0" r="0.017" l="0.040" mat="black"/>
+    </visuals>
+  </xacro:arm_link>
+  <xacro:arm_link name="link5" length="${hand_l}" radius="${link_r*0.8}" mass="${0.04 + m_mg90s}">
+    <visuals>
+      <xacro:vbox xyz="0 0 0.016" size="0.012 0.040 0.032" mat="black"/>
+      <xacro:vbox xyz="0 0 0.036" size="0.030 0.062 0.010" mat="black"/>
+      <xacro:vcyl xyz="0.016 0.012 0.046" rpy="0 ${pi/2} 0" r="0.012" l="0.006" mat="black"/>
+      <xacro:vcyl xyz="0.016 -0.012 0.046" rpy="0 ${pi/2} 0" r="0.012" l="0.006" mat="black"/>
+      <xacro:vbox xyz="-0.014 0 0.046" size="0.012 0.023 0.022" mat="red"/>
+      <xacro:vbox xyz="0 -0.018 0.066" size="0.006 0.010 0.042" mat="black"/>
+      <!-- camera + HC-SR04 mount (green, as on the real arm); position to be measured -->
+      <xacro:vbox xyz="${cam_x} -0.030 ${cam_z}" size="0.024 0.085 0.012" mat="green"/>
+      <xacro:vcyl xyz="${cam_x} -0.040 ${cam_z + 0.012}" r="0.008" l="0.012" mat="silver"/>
+      <xacro:vcyl xyz="${cam_x} -0.062 ${cam_z + 0.012}" r="0.008" l="0.012" mat="silver"/>
+      <xacro:vcyl xyz="${cam_x} 0 ${cam_z + 0.012}" r="0.007" l="0.012" mat="black"/>
+    </visuals>
+  </xacro:arm_link>
 
   <joint name="joint1" type="revolute">  <!-- base yaw -->
     <parent link="base_link"/><child link="link1"/>
@@ -104,8 +178,8 @@
   <!-- gripper: one actuated finger (0 rad = open). Visual only, MoveIt does not plan it. -->
   <link name="finger_link">
     <visual>
-      <origin xyz="0 0 0.02"/>
-      <geometry><box size="0.01 0.02 0.04"/></geometry>
+      <origin xyz="0 0 0.022"/>
+      <geometry><box size="0.006 0.010 0.044"/></geometry>
       <material name="black"/>
     </visual>
     <collision>
@@ -132,12 +206,7 @@
   </joint>
 
   <!-- eye-in-hand camera: camera_link x-axis = approach direction (tool z) -->
-  <link name="camera_link">
-    <visual>
-      <geometry><box size="0.015 0.03 0.03"/></geometry>
-      <material name="black"/>
-    </visual>
-  </link>
+  <link name="camera_link"/>
   <joint name="camera_joint" type="fixed">
     <parent link="link5"/><child link="camera_link"/>
     <origin xyz="${cam_x} 0 ${cam_z}" rpy="0 ${-pi/2} 0"/>
