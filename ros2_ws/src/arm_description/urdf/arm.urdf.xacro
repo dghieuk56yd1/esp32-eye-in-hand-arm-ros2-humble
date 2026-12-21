@@ -61,6 +61,8 @@
     </link>
   </xacro:macro>
 
+  <!-- Joint limits below come from the servo calibration of 2026-12-21
+       (config.h zero/dir/min/max, minus ~5 deg margin). Re-derive them if you re-calibrate. -->
   <link name="world"/>
   <joint name="world_joint" type="fixed">
     <parent link="world"/><child link="base_link"/>
@@ -76,27 +78,27 @@
   <joint name="joint1" type="revolute">  <!-- base yaw -->
     <parent link="base_link"/><child link="link1"/>
     <origin xyz="0 0 ${base_h}"/><axis xyz="0 0 1"/>
-    <limit lower="${-pi/2}" upper="${pi/2}" velocity="${vel}" effort="${eff_big}"/>
+    <limit lower="-1.449" upper="1.518" velocity="${vel}" effort="${eff_big}"/>
   </joint>
   <joint name="joint2" type="revolute">  <!-- shoulder -->
     <parent link="link1"/><child link="link2"/>
     <origin xyz="0 0 ${shoulder_h}"/><axis xyz="0 1 0"/>
-    <limit lower="${-pi/2 + 0.17}" upper="${pi/2 - 0.17}" velocity="${vel}" effort="${eff_big}"/>
+    <limit lower="-1.484" upper="1.134" velocity="${vel}" effort="${eff_big}"/>
   </joint>
   <joint name="joint3" type="revolute">  <!-- elbow -->
     <parent link="link2"/><child link="link3"/>
     <origin xyz="0 0 ${upper_l}"/><axis xyz="0 1 0"/>
-    <limit lower="${-pi/2 + 0.17}" upper="${pi/2 - 0.17}" velocity="${vel}" effort="${eff_big}"/>
+    <limit lower="-1.571" upper="1.047" velocity="${vel}" effort="${eff_big}"/>
   </joint>
   <joint name="joint4" type="revolute">  <!-- wrist ROLL (about the forearm) -->
     <parent link="link3"/><child link="link4"/>
     <origin xyz="0 0 ${roll_off}"/><axis xyz="0 0 1"/>
-    <limit lower="${-pi/2}" upper="${pi/2}" velocity="${vel}" effort="${eff_small}"/>
+    <limit lower="-1.396" upper="1.571" velocity="${vel}" effort="${eff_small}"/>
   </joint>
   <joint name="joint5" type="revolute">  <!-- wrist PITCH -->
     <parent link="link4"/><child link="link5"/>
     <origin xyz="0 0 ${fore_l - roll_off}"/><axis xyz="0 1 0"/>
-    <limit lower="${-pi/2}" upper="${pi/2}" velocity="${vel}" effort="${eff_small}"/>
+    <limit lower="-0.611" upper="1.571" velocity="${vel}" effort="${eff_small}"/>
   </joint>
 
   <!-- gripper: one actuated finger (0 rad = open). Visual only, MoveIt does not plan it. -->
