@@ -37,7 +37,7 @@
   <xacro:property name="cam_side" value="1"/>
   <xacro:property name="cam_x"    value="0.045"/>
   <xacro:property name="us_x"     value="0.075"/>
-  <xacro:property name="cam_z"    value="0.015"/>
+  <xacro:property name="cam_z"    value="0.032"/>
   <xacro:property name="link_r"   value="0.020"/>
 
   <!-- servo specs (datasheet @4.8-6 V): MG996R ~0.92-1.08 N.m, 0.17-0.14 s/60deg; MG90S ~0.18-0.22 N.m, 0.10-0.08 s/60deg.
