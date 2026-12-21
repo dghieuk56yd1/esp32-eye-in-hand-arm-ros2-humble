@@ -34,7 +34,7 @@
          cam_x    : distance gripper axis -> camera lens centre (along the plate)
          us_x     : distance gripper axis -> centre between the two sonar "eyes"
          cam_z    : height of the plate's top face above the J5 axis (arm straight up) -->
-  <xacro:property name="cam_side" value="1"/>
+  <xacro:property name="cam_side" value="-1"/>
   <xacro:property name="cam_x"    value="0.045"/>
   <xacro:property name="us_x"     value="0.075"/>
   <xacro:property name="cam_z"    value="0.032"/>
@@ -148,7 +148,8 @@
       <xacro:vbox xyz="0 0 0.036" size="0.030 0.062 0.010" mat="black"/>
       <xacro:vcyl xyz="0.016 0.012 0.046" rpy="0 ${pi/2} 0" r="0.012" l="0.006" mat="black"/>
       <xacro:vcyl xyz="0.016 -0.012 0.046" rpy="0 ${pi/2} 0" r="0.012" l="0.006" mat="black"/>
-      <xacro:vbox xyz="-0.014 0 0.046" size="0.012 0.023 0.022" mat="red"/>
+      <!-- gripper MG90S: under the gripper plate, on the side opposite the camera -->
+      <xacro:vbox xyz="${-cam_side*0.016} 0 0.022" size="0.012 0.023 0.022" mat="red"/>
       <xacro:vbox xyz="0 -0.018 0.066" size="0.006 0.010 0.042" mat="black"/>
       <!-- camera + HC-SR04 mount (green, as on the real arm); position to be measured -->
       <xacro:vbox xyz="${cam_side*(us_x + cam_x)/2 + cam_side*0.005} 0 ${cam_z - 0.005}" size="${us_x - cam_x + 0.045} 0.052 0.010" mat="green"/>
