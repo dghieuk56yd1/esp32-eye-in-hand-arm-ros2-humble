@@ -22,6 +22,14 @@
     <joint name="joint4" value="0"/>
     <joint name="joint5" value="1.2"/>
   </group_state>
+  <!-- recorded on the real arm with arm_teleop (2026-12-21) -->
+  <group_state name="place" group="arm">
+    <joint name="joint1" value="-1.339"/>
+    <joint name="joint2" value="0.564"/>
+    <joint name="joint3" value="0.709"/>
+    <joint name="joint4" value="0"/>
+    <joint name="joint5" value="1.346"/>
+  </group_state>
   <group_state name="open" group="gripper"><joint name="gripper_joint" value="0"/></group_state>
   <group_state name="close" group="gripper"><joint name="gripper_joint" value="1.0"/></group_state>
 
