@@ -2,7 +2,7 @@ yolo_tracker:
   ros__parameters:
     image_topic: /camera/image_raw
     model: yolov8n.pt            # or a fine-tuned best.pt (absolute path)
-    device: cpu                  # "0" for CUDA GPU
+    device: "0"                  # CUDA GPU (torch.cuda.is_available() == True); use cpu otherwise
     imgsz: 640
     conf: 0.4
     iou: 0.5
