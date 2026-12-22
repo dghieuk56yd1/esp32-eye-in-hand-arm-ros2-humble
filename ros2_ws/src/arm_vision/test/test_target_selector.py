@@ -15,8 +15,9 @@ def test_locks_best_and_keeps_id():
 def test_lost_then_relock_after_timeout():
     s = TargetSelector(640, 480, lost_timeout=1.0)
     s.update([_t(1)], 0.0)
-    assert s.update([_t(5, cx=600, cy=440)], 0.5) is None   # far away: still waiting for id 1
-    assert s.update([_t(5, cx=600, cy=440)], 1.6).track_id == 5
+    two_far = [_t(5, cx=600, cy=440), _t(6, cx=40, cy=40, conf=0.5)]
+    assert s.update(two_far, 0.5) is None   # two far candidates: still waiting for id 1
+    assert s.update(two_far, 1.6).track_id == 5
 
 
 def test_empty():
@@ -36,3 +37,9 @@ def test_new_id_same_object_keeps_lock():
     s2 = TargetSelector(640, 480, lost_timeout=2.0)
     s2.update([a], 0.0)
     assert s2.update([Track(9, "cup", 0.9, 300, 200, 80, 40)], 0.1) is None
+
+
+def test_only_one_of_class_moved_far_relocks_now():
+    s = TargetSelector(640, 480, lost_timeout=2.0)
+    s.update([_t(1, cx=100, cy=100)], 0.0)
+    assert s.update([_t(9, cx=600, cy=440)], 0.1).track_id == 9

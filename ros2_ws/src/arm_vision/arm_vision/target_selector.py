@@ -49,7 +49,10 @@ class TargetSelector:
         near = [t for t in tracks if t.cls_name == self._last.cls_name
                 and ((t.cx - self._last.cx) ** 2 + (t.cy - self._last.cy) ** 2) ** 0.5 < lim]
         if not near:
-            return None
+            # moved far (picked up / camera jumped): if it is the only object of that class,
+            # it is the same one -> take it now instead of waiting `lost_timeout`
+            same_cls = [t for t in tracks if t.cls_name == self._last.cls_name]
+            return same_cls[0] if len(same_cls) == 1 else None
         return min(near, key=lambda t: (t.cx - self._last.cx) ** 2 + (t.cy - self._last.cy) ** 2)
 
     def _score(self, t: Track) -> float:
