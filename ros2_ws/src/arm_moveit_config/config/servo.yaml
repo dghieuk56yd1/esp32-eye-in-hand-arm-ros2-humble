@@ -29,7 +29,7 @@ num_outgoing_halt_msgs_to_publish: 4
 
 lower_singularity_threshold: 17.0
 hard_stop_singularity_threshold: 30.0
-joint_limit_margin: 0.1
+joint_limit_margin: 0.03   # rad; 0.1 halted Servo at search (J3/J5 close to their limits)
 
 cartesian_command_in_topic: ~/delta_twist_cmds
 joint_command_in_topic: ~/delta_joint_cmds

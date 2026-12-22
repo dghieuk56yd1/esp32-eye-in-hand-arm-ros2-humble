@@ -64,7 +64,7 @@ class IbvsNode(Node):
         d("lift_speed", 0.05)
         d("pose_kp", 1.5)
         d("pose_tol", 0.03)
-        d("search_pose", [0.0, 0.30, 0.99, 0.0, 1.49])
+        d("search_pose", [0.0, 0.30, 0.97, 0.0, 1.45])
         d("place_pose", [-1.339, 0.564, 0.709, 0.0, 1.346])
         d("sweep_amplitude", 1.2)
         d("sweep_speed", 0.3)
