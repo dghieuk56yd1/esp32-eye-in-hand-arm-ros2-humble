@@ -18,6 +18,8 @@
   <exec_depend>forward_command_controller</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>usb_cam</exec_depend>
+  <exec_depend>camera_calibration</exec_depend>
+  <exec_depend>rqt_image_view</exec_depend>
   <exec_depend>xacro</exec_depend>
   <export><build_type>ament_cmake</build_type></export>
 </package>
