@@ -89,6 +89,7 @@ class Arm:
         self.running = True
         self.lock = threading.Lock()
         self.active = False  # keep-alive only after the first command
+        self.enabled = False  # firmware may still be in HOLD (sent by ros2_control on shutdown)
         threading.Thread(target=self._rx, daemon=True).start()
         threading.Thread(target=self._keepalive, daemon=True).start()
 
@@ -117,6 +118,11 @@ class Arm:
     def send(self):
         cmd = "J," + ",".join(f"{math.radians(d):.4f}" for d in self.q) + "\n"
         with self.lock:
+            if not self.enabled:
+                # leave HOLD / re-attach servos; without this, J lines are ignored after
+                # robot_real.sh was stopped (it sends H) or after "relax"
+                self.ser.write(b"E\n")
+                self.enabled = True
             self.ser.write(cmd.encode())
         self.active = True
 
@@ -124,6 +130,7 @@ class Arm:
         self.active = False
         with self.lock:
             self.ser.write(b"D\n")
+        self.enabled = False
 
 
 def main():
