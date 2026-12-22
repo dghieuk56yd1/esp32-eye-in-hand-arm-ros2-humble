@@ -7,6 +7,8 @@ Publishes:
 Service:
   ~/reset_lock          std_srvs/Trigger              drop the current target
 """
+import time
+
 import cv2
 import rclpy
 from cv_bridge import CvBridge
@@ -43,17 +45,24 @@ class YoloTrackerNode(Node):
         unknown = [c for c in wanted if c not in names.values()]
         if unknown:
             self.get_logger().warn(f"Classes not in model: {unknown}")
-        self.class_ids = [i for i, n in names.items() if n in wanted] or None
+        # detect/track everything (so the debug view shows what YOLO sees), lock only on `wanted`
+        self.wanted = set(wanted)
 
         self.bridge = CvBridge()
         self.selector = None
         self.lost_timeout = gp("lost_timeout")
         self.debug = gp("publish_debug_image")
 
+        self.latest = None        # newest image; older ones are dropped (no queueing lag)
+        self.n_frames = 0
+        self.t_infer = 0.0
+        self.t_last_log = self.get_clock().now().nanoseconds * 1e-9
+
         self.pub_target = self.create_publisher(Detection2D, "/vision/target", 10)
         self.pub_dets = self.create_publisher(Detection2DArray, "/vision/detections", 10)
         self.pub_dbg = self.create_publisher(Image, "/vision/debug_image", 1)
         self.create_subscription(Image, gp("image_topic"), self.on_image, qos_profile_sensor_data)
+        self.create_timer(0.005, self.process)
         self.create_service(Trigger, "~/reset_lock", self.on_reset)
         self.get_logger().info(f"YOLO model {gp('model')} ready, classes={wanted or 'all'}")
 
@@ -65,6 +74,13 @@ class YoloTrackerNode(Node):
         return res
 
     def on_image(self, msg: Image):
+        self.latest = msg
+
+    def process(self):
+        msg, self.latest = self.latest, None
+        if msg is None:
+            return
+        t0 = time.perf_counter()
         frame = self.bridge.imgmsg_to_cv2(msg, "bgr8")
         h, w = frame.shape[:2]
         if self.selector is None:
@@ -74,7 +90,7 @@ class YoloTrackerNode(Node):
             frame, persist=True, tracker=self.get_parameter("tracker").value,
             conf=self.get_parameter("conf").value, iou=self.get_parameter("iou").value,
             imgsz=self.get_parameter("imgsz").value, device=self.get_parameter("device").value,
-            classes=self.class_ids, verbose=False)[0]
+            verbose=False)[0]
 
         tracks = []
         boxes = res.boxes
@@ -84,7 +100,8 @@ class YoloTrackerNode(Node):
                 tracks.append(Track(tid, res.names[cls], c, *xywh))
 
         now = self.get_clock().now().nanoseconds * 1e-9
-        target = self.selector.update(tracks, now)
+        lockable = [t for t in tracks if not self.wanted or t.cls_name in self.wanted]
+        target = self.selector.update(lockable, now)
 
         arr = Detection2DArray(header=msg.header)
         for t in tracks:
@@ -95,6 +112,16 @@ class YoloTrackerNode(Node):
 
         if self.debug:
             self._publish_debug(frame, tracks, target, msg.header)
+
+        self.n_frames += 1
+        self.t_infer += time.perf_counter() - t0
+        if now - self.t_last_log > 3.0:
+            fps = self.n_frames / (now - self.t_last_log)
+            self.get_logger().info(
+                f"{fps:.1f} FPS, {1000 * self.t_infer / max(self.n_frames, 1):.0f} ms/frame, "
+                f"{len(tracks)} objects: {sorted({t.cls_name for t in tracks})}, "
+                f"target={target.cls_name + '#' + str(target.track_id) if target else None}")
+            self.n_frames, self.t_infer, self.t_last_log = 0, 0.0, now
 
     @staticmethod
     def _to_msg(t: Track, header) -> Detection2D:
@@ -115,7 +142,8 @@ class YoloTrackerNode(Node):
         cv2.drawMarker(frame, (w // 2, h // 2), (255, 255, 255), cv2.MARKER_CROSS, 20, 1)
         for t in tracks:
             locked = target is not None and t.track_id == target.track_id
-            color = (0, 0, 255) if locked else (0, 255, 0)
+            lockable = not self.wanted or t.cls_name in self.wanted
+            color = (0, 0, 255) if locked else ((0, 255, 0) if lockable else (160, 160, 160))
             p1 = (int(t.cx - t.w / 2), int(t.cy - t.h / 2))
             p2 = (int(t.cx + t.w / 2), int(t.cy + t.h / 2))
             cv2.rectangle(frame, p1, p2, color, 2)

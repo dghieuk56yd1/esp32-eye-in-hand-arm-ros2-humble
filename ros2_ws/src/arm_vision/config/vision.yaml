@@ -4,10 +4,10 @@ yolo_tracker:
     model: yolov8n.pt            # or a fine-tuned best.pt (absolute path)
     device: "0"                  # CUDA GPU (torch.cuda.is_available() == True); use cpu otherwise
     imgsz: 640
-    conf: 0.4
+    conf: 0.3
     iou: 0.5
     tracker: bytetrack.yaml      # ultralytics built-in ByteTrack config
-    # COCO class names to pick; [""] = any class
+    # COCO classes the arm may LOCK on (all classes are still detected and drawn); [""] = any
     target_classes: ["bottle", "cup", "sports ball", "apple", "orange"]
     lost_timeout: 1.0            # s without the locked ID before choosing a new target
     publish_debug_image: true

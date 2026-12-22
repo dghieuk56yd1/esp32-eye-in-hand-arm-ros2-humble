@@ -1,10 +1,10 @@
 /**:
   ros__parameters:
     video_device: /dev/video4   # fallback; scripts/camera.sh resolves the wrist webcam by its stable by-id name
-    framerate: 30.0
+    framerate: 25.0      # YUYV 640x480 max is 25 Hz on this webcam
     image_width: 640
     image_height: 480
-    pixel_format: mjpeg2rgb
+    pixel_format: yuyv2rgb   # uncompressed: no MJPEG decode errors ("No JPEG data found")
     camera_name: wrist_camera
     frame_id: camera_optical_frame      # usb_cam (Humble) parameter name
     # after `ros2 run camera_calibration cameracalibrator ...` copy the result here:
