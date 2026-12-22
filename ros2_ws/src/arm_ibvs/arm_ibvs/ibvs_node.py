@@ -57,6 +57,7 @@ class IbvsNode(Node):
         d("object_width_m", 0.06)              # fallback depth from bbox width when range invalid
         d("range_max_age", 0.3)
         d("target_timeout", 0.7)
+        d("lost_hold", 2.0)                    # s to wait (arm still) for a lost target before searching again
         # motions
         d("reach_distance", 0.05)              # blind move along tool z after APPROACH
         d("reach_speed", 0.03)
@@ -64,7 +65,7 @@ class IbvsNode(Node):
         d("lift_speed", 0.05)
         d("pose_kp", 1.5)
         d("pose_tol", 0.03)
-        d("search_pose", [0.0, -0.207, 1.167, 0.0, 1.44])
+        d("search_pose", [0.0, -0.11, 1.075, 0.0, 1.46])
         d("place_pose", [-1.339, 0.639, 0.827, 0.0, 1.346])
         d("sweep_amplitude", 1.2)
         d("sweep_speed", 0.3)
@@ -252,8 +253,12 @@ class IbvsNode(Node):
 
         elif st in (S.ALIGN, S.APPROACH):
             if not self.target_fresh():
+                # YOLO drops the object for a moment (edge of the image, blur): hold still and
+                # wait; go back to searching only if it stays lost
                 self.stop()
-                self.set_state(S.SEARCH_SWEEP)
+                if self.target is None or self.now() - self.target_t > self.g("lost_hold"):
+                    self.get_logger().warn(f"target lost in {st.name} -> searching again")
+                    self.set_state(S.SEARCH_SWEEP)
                 return
             s, s_star = self.features()
             weights = (1.0, 1.0, 0.0) if st == S.ALIGN else (1.0, 1.0, 1.0)
@@ -263,6 +268,9 @@ class IbvsNode(Node):
             self.jog(self.ibvs_joints, qd)
 
             centred = abs(e[0]) < self.g("align_tol") and abs(e[1]) < self.g("align_tol")
+            if t_in % 1.0 < 1.0 / self.g("rate"):
+                self.get_logger().info(f"{st.name}: err x {e[0]:+.3f} y {e[1]:+.3f} depth {e[2]:+.3f} m "
+                                       f"(range {self.depth():.3f})")
             self.align_count = self.align_count + 1 if centred else 0
             if st == S.ALIGN and self.align_count >= self.g("align_cycles"):
                 self.set_state(S.APPROACH)

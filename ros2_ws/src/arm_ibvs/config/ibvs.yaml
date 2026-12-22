@@ -17,6 +17,7 @@ ibvs_node:
     object_width_m: 0.06
     range_max_age: 0.3
     target_timeout: 0.7
+    lost_hold: 2.0                 # wait still this long for a lost target before searching again
 
     reach_distance: 0.11           # blind move straight down the gripper axis: pre-grasp -> grasp (11 cm)
     reach_speed: 0.03
@@ -24,7 +25,7 @@ ibvs_node:
     lift_speed: 0.05
     pose_kp: 1.5
     pose_tol: 0.03
-    search_pose: [0.0, -0.207, 1.167, 0.0, 1.44]   # [J1..J5]; teleop 2026-12-23, real angles after servo scale
+    search_pose: [0.0, -0.11, 1.075, 0.0, 1.46]   # [J1..J5]; same view as the teleop pose, J3 clear of its limit
     place_pose: [-1.339, 0.639, 0.827, 0.0, 1.346]   # recorded with arm_teleop 2026-12-21
     sweep_amplitude: 1.2
     sweep_speed: 0.3
