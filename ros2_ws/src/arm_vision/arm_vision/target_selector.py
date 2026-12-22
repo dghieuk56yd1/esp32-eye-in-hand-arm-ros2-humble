@@ -1,6 +1,6 @@
 """Pure-python target locking logic (no ROS / ultralytics imports, unit-testable)."""
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import List, Optional, Set
 
 
 @dataclass
@@ -15,10 +15,13 @@ class Track:
 
 
 class TargetSelector:
-    """Keep following one ByteTrack ID; pick a new one only after `lost_timeout`.
+    """Keep following one ByteTrack ID.
 
-    If the tracker gives the same object a new ID (detection flicker), a track of the same
-    class close to where the locked one was last seen takes over the lock at once.
+    When the locked ID disappears, the tracker may have given the same object a new ID.
+    Objects that were visible TOGETHER with the locked one are other objects and never
+    take over its lock early. A NEW ID takes over at once if it appears close to where the
+    locked one was last seen, or if it is the only new ID in view.
+    Otherwise wait `lost_timeout`, then prefer new IDs over the objects seen alongside.
     """
 
     def __init__(self, image_w: int, image_h: int, lost_timeout: float = 1.0,
@@ -27,33 +30,37 @@ class TargetSelector:
         self.image_h = image_h
         self.lost_timeout = lost_timeout
         self.handover_px = handover_frac * image_w
+        self.reset()
+
+    def reset(self) -> None:
         self.locked_id: Optional[int] = None
         self._last: Optional[Track] = None
         self._last_seen: float = -1e9
+        self._others: Set[int] = set()  # IDs seen in the same frame as the locked one
 
-    def reset(self) -> None:
-        self.locked_id = None
-        self._last = None
-        self._last_seen = -1e9
-
-    def _lock(self, t: Track, now: float) -> Track:
+    def _lock(self, t: Track, now: float, tracks: List[Track]) -> Track:
+        if t.track_id != self.locked_id:
+            self._others = set()
         self.locked_id = t.track_id
         self._last = t
         self._last_seen = now
+        self._others |= {o.track_id for o in tracks if o.track_id != t.track_id}
         return t
+
+    def _dist2(self, t: Track) -> float:
+        return (t.cx - self._last.cx) ** 2 + (t.cy - self._last.cy) ** 2
 
     def _handover(self, tracks: List[Track]) -> Optional[Track]:
         if self._last is None:
             return None
+        new = [t for t in tracks if t.track_id not in self._others]
         lim = self.handover_px + 0.5 * max(self._last.w, self._last.h)
-        near = [t for t in tracks if t.cls_name == self._last.cls_name
-                and ((t.cx - self._last.cx) ** 2 + (t.cy - self._last.cy) ** 2) ** 0.5 < lim]
-        if not near:
-            # moved far (picked up / camera jumped): if it is the only object of that class,
-            # it is the same one -> take it now instead of waiting `lost_timeout`
-            same_cls = [t for t in tracks if t.cls_name == self._last.cls_name]
-            return same_cls[0] if len(same_cls) == 1 else None
-        return min(near, key=lambda t: (t.cx - self._last.cx) ** 2 + (t.cy - self._last.cy) ** 2)
+        near = [t for t in new if self._dist2(t) < lim * lim]
+        if near:
+            return min(near, key=self._dist2)
+        if len(new) == 1:
+            return new[0]  # moved far (picked up); everything else in view is a known other object
+        return None
 
     def _score(self, t: Track) -> float:
         # prefer confident, large, centred detections
@@ -66,14 +73,17 @@ class TargetSelector:
         if self.locked_id is not None:
             for t in tracks:
                 if t.track_id == self.locked_id:
-                    return self._lock(t, now)
+                    return self._lock(t, now, tracks)
             same = self._handover(tracks)
             if same is not None:
-                return self._lock(same, now)  # same object, new tracker ID
+                return self._lock(same, now, tracks)  # same object, new tracker ID
             if now - self._last_seen < self.lost_timeout:
                 return None  # temporarily lost, keep the lock
+            new = [t for t in tracks if t.track_id not in self._others]
             self.locked_id = None
+            if new:
+                return self._lock(max(new, key=self._score), now, tracks)
 
         if not tracks:
             return None
-        return self._lock(max(tracks, key=self._score), now)
+        return self._lock(max(tracks, key=self._score), now, tracks)

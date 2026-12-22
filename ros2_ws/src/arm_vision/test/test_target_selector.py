@@ -33,13 +33,40 @@ def test_new_id_same_object_keeps_lock():
     far = Track(8, "bottle", 0.9, 600, 450, 80, 40)
     got = s.update([far, b], 0.1)
     assert got.track_id == 7 and s.locked_id == 7
-    # a different class at the same place does not take over
+    # an object that was visible alongside the locked one does not take over, even nearby
     s2 = TargetSelector(640, 480, lost_timeout=2.0)
-    s2.update([a], 0.0)
-    assert s2.update([Track(9, "cup", 0.9, 300, 200, 80, 40)], 0.1) is None
+    other = Track(5, "bottle", 0.5, 380, 200, 80, 40)
+    s2.update([a, other], 0.0)
+    assert s2.locked_id == 1
+    assert s2.update([other], 0.1) is None
 
 
 def test_only_one_of_class_moved_far_relocks_now():
     s = TargetSelector(640, 480, lost_timeout=2.0)
     s.update([_t(1, cx=100, cy=100)], 0.0)
     assert s.update([_t(9, cx=600, cy=440)], 0.1).track_id == 9
+
+
+def test_moving_locked_bottle_does_not_jump_to_the_other():
+    s = TargetSelector(640, 480, lost_timeout=2.0)
+    a = Track(1, "bottle", 0.9, 320, 240, 60, 120)
+    b = Track(2, "bottle", 0.6, 450, 240, 60, 120)   # other bottle, close by
+    assert s.update([a, b], 0.0).track_id == 1
+    assert s.update([a, b], 0.05).track_id == 1
+    # bottle 1 is picked up: not detected for a while, only bottle 2 visible
+    assert s.update([b], 0.1) is None
+    assert s.update([b], 1.0) is None
+    # put down elsewhere with a new ID -> lock follows it, not bottle 2
+    c = Track(3, "bottle", 0.7, 550, 100, 60, 120)
+    assert s.update([b, c], 1.2).track_id == 3
+
+
+def test_after_timeout_prefers_new_id():
+    s = TargetSelector(640, 480, lost_timeout=1.0)
+    a = Track(1, "bottle", 0.9, 320, 240, 60, 120)
+    b = Track(2, "bottle", 0.6, 120, 240, 60, 120)
+    assert s.update([a, b], 0.0).track_id == 1
+    c = Track(3, "bottle", 0.4, 600, 440, 60, 120)
+    d = Track(4, "bottle", 0.4, 40, 440, 60, 120)
+    assert s.update([b, c, d], 0.5) is None            # two new far candidates: wait
+    assert s.update([b, c, d], 1.6).track_id in (3, 4)  # not the bottle seen alongside
