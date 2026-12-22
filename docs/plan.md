@@ -8,6 +8,24 @@ Dự án chia 2 phần làm song song, ghép lại ở cuối:
 | **B. Camera + độ sâu** | camera USB, calibrate camera, YOLO + ByteTrack, HC-SR04 | Không (test trên bàn trước) |
 | **C. Ghép** | gắn camera + HC-SR04 lên tay, IBVS, gắp tự động, thí nghiệm | Có |
 
+## Tăng tốc 22–23/12 (cập nhật)
+
+Phần A (cánh tay) đã xong 21/12. Hai ngày này làm phần B + C:
+
+| Khối | Ngày | Việc | Script | Xong khi |
+|---|---|---|---|---|
+| 7 | 22/12 | Cài YOLO (chạy nền) + build | `install_yolo.sh`, `build.sh` | `ultralytics ... numpy 1.x` |
+| 8 | 22/12 | Calibrate servo kẹp | task `arm_cli`: `widen 6`, `open`, `close` | `gripper saved` |
+| 9 | 22/12 | Camera + calibrate bàn cờ | `camera.sh`, `view_camera.sh`, `calib_camera.sh`, `save_calib.sh` | có `wrist_camera.yaml` thật |
+| 10 | 22/12 | YOLO + ByteTrack | `vision.sh`, `view_camera.sh /vision/debug_image` | khung đỏ bám đúng vật, ≥ 10 FPS |
+| 11 | 22/12 | HC-SR04 (5 V + chia áp) | `robot_real.sh`, `range.sh` | đo đúng 5–30 cm |
+| 12 | 22/12 | Đo kích thước → URDF | — | gửi 6 số đo |
+| 13 | 23/12 | IBVS ALIGN | `ALIGN_ONLY=1 ibvs.sh` | vật về tâm ảnh, không dao động |
+| 14 | 23/12 | APPROACH + gắp | `ibvs.sh` | gắp ≥ 6/10 |
+| 15 | 23/12 | Pick & place đầy đủ + quay video | `ibvs.sh` | 5 vòng liên tục |
+
+Sau 23/12: thí nghiệm (24–26), báo cáo + slide (27–29), dự phòng (30–31).
+
 | Mốc | Ngày | Phần | Mục tiêu |
 |---|---|---|---|
 | A1 | 20/12 | A | Calibrate 6 servo (vị trí 0, chiều +, tầm kẹp) bằng `arm_cli` |
