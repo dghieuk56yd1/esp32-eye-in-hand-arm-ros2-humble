@@ -19,6 +19,8 @@ Calibration (writes firmware/esp32_arm_controller/include/config.h, then press U
   setzero <i>     the CURRENT position of joint i becomes its zero pose (i = 1..5)
   flip <i>        reverse the + direction of joint i
   widen <i>       allow the full servo range 0..180 deg for joint i (1..6) before searching
+  scale <i> <cmd> <real>   joint i turned <real> deg when commanded <cmd> deg (measure with a
+                  phone level): rescale its pulse range so commands match real angles (i = 1..5)
   open / close    gripper: mark the current position as fully open / just closed;
                   after both, zero/min/max/dir of the gripper are written
   Changes take effect only after Upload (firmware). Quit this tool before uploading.
@@ -180,6 +182,28 @@ def main():
                     msg = f"{NAMES[j]}: range 0..180 deg"
                 cfg.save()
                 print(msg + "  (saved to config.h; press Upload after calibrating)")
+            elif c == "scale" and len(parts) == 4 and parts[1].isdigit() and 1 <= int(parts[1]) <= 5:
+                j = int(parts[1]) - 1
+                cmd, real = float(parts[2]), float(parts[3])
+                if abs(cmd) < 20 or real * cmd <= 0:
+                    print("use a command of at least 20 deg, real measured in the same direction")
+                    continue
+                k = real / cmd  # real deg per commanded deg
+                r = cfg.rows[j]
+                span = r["max_us"] - r["min_us"]
+                us0 = r["min_us"] + span * r["zero"] / 180.0      # pulse at the zero pose: kept
+                lim_us = [r["min_us"] + span * r[n] / 180.0 for n in ("min", "max")]  # kept too
+                new_span = span / k
+                r["min_us"] = int(round(us0 - new_span * r["zero"] / 180.0))
+                r["max_us"] = int(round(r["min_us"] + new_span))
+                ns = r["max_us"] - r["min_us"]
+                r["min"], r["max"] = [max(0.0, min(180.0, (u - r["min_us"]) * 180.0 / ns)) for u in lim_us]
+                cfg.save()
+                lo = (r["min"] - r["zero"]) * r["dir"]
+                hi = (r["max"] - r["zero"]) * r["dir"]
+                print(f"{NAMES[j]}: x{k:.3f} -> pulses {r['min_us']}..{r['max_us']} us, servo range "
+                      f"{r['min']:.1f}..{r['max']:.1f}; joint limits now {min(lo, hi):.1f}..{max(lo, hi):.1f} deg"
+                      "  (saved; press Upload, then send these limits to Claude for the URDF)")
             elif c in ("open", "close"):
                 grip[c] = cfg.servo_deg(5, arm.q[5])
                 print(f"gripper {c} = servo {grip[c]:.1f} deg")
