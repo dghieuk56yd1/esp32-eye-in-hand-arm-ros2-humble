@@ -1,6 +1,7 @@
 yolo_tracker:
   ros__parameters:
-    image_topic: /camera/image_raw
+    # JPEG stream (~40 KB/frame): raw 640x480 images (~900 KB) lag badly over DDS
+    image_topic: /camera/image_raw/compressed
     model: yolov8n.pt            # or a fine-tuned best.pt (absolute path)
     device: "0"                  # CUDA GPU (torch.cuda.is_available() == True); use cpu otherwise
     imgsz: 640

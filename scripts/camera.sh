@@ -16,4 +16,7 @@ fi
 echo "wrist camera: $VIDEO"
 ros2 run usb_cam usb_cam_node_exe --ros-args -r __node:=wrist_camera \
   --params-file "$REPO/ros2_ws/src/arm_bringup/config/camera.yaml" -p video_device:="$VIDEO" \
-  -r image_raw:=/camera/image_raw -r camera_info:=/camera/camera_info
+  -r image_raw:=/camera/image_raw -r camera_info:=/camera/camera_info \
+  -r image_raw/compressed:=/camera/image_raw/compressed \
+  -r image_raw/compressedDepth:=/camera/image_raw/compressedDepth \
+  -r image_raw/theora:=/camera/image_raw/theora

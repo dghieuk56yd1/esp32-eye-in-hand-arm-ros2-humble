@@ -3,18 +3,19 @@
 Publishes:
   /vision/target        vision_msgs/Detection2D       locked target (id = ByteTrack id)
   /vision/detections    vision_msgs/Detection2DArray  all tracked objects
-  /vision/debug_image   sensor_msgs/Image             annotated frame
+  /vision/debug_image/compressed  sensor_msgs/CompressedImage  annotated frame (JPEG)
 Service:
   ~/reset_lock          std_srvs/Trigger              drop the current target
 """
 import time
 
 import cv2
+import numpy as np
 import rclpy
 from cv_bridge import CvBridge
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import CompressedImage, Image
 from std_srvs.srv import Trigger
 from vision_msgs.msg import Detection2D, Detection2DArray, ObjectHypothesisWithPose
 
@@ -25,7 +26,7 @@ class YoloTrackerNode(Node):
     def __init__(self):
         super().__init__("yolo_tracker")
         p = self.declare_parameter
-        p("image_topic", "/camera/image_raw")
+        p("image_topic", "/camera/image_raw/compressed")
         p("model", "yolov8n.pt")
         p("device", "cpu")
         p("imgsz", 640)
@@ -60,8 +61,11 @@ class YoloTrackerNode(Node):
 
         self.pub_target = self.create_publisher(Detection2D, "/vision/target", 10)
         self.pub_dets = self.create_publisher(Detection2DArray, "/vision/detections", 10)
-        self.pub_dbg = self.create_publisher(Image, "/vision/debug_image", 1)
-        self.create_subscription(Image, gp("image_topic"), self.on_image, qos_profile_sensor_data)
+        self.pub_dbg = self.create_publisher(CompressedImage, "/vision/debug_image/compressed", 1)
+        topic = gp("image_topic")
+        self.compressed = topic.endswith("/compressed")
+        self.create_subscription(CompressedImage if self.compressed else Image, topic,
+                                 self.on_image, qos_profile_sensor_data)
         self.create_timer(0.005, self.process)
         self.create_service(Trigger, "~/reset_lock", self.on_reset)
         self.get_logger().info(f"YOLO model {gp('model')} ready, classes={wanted or 'all'}")
@@ -73,7 +77,7 @@ class YoloTrackerNode(Node):
         res.message = "target lock cleared"
         return res
 
-    def on_image(self, msg: Image):
+    def on_image(self, msg):
         self.latest = msg
 
     def process(self):
@@ -81,7 +85,12 @@ class YoloTrackerNode(Node):
         if msg is None:
             return
         t0 = time.perf_counter()
-        frame = self.bridge.imgmsg_to_cv2(msg, "bgr8")
+        if self.compressed:
+            frame = cv2.imdecode(np.frombuffer(msg.data, np.uint8), cv2.IMREAD_COLOR)
+            if frame is None:
+                return  # corrupt JPEG
+        else:
+            frame = self.bridge.imgmsg_to_cv2(msg, "bgr8")
         h, w = frame.shape[:2]
         if self.selector is None:
             self.selector = TargetSelector(w, h, self.lost_timeout)
@@ -151,9 +160,9 @@ class YoloTrackerNode(Node):
                         cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
             if locked:
                 cv2.line(frame, (w // 2, h // 2), (int(t.cx), int(t.cy)), color, 1)
-        out = self.bridge.cv2_to_imgmsg(frame, "bgr8")
-        out.header = header
-        self.pub_dbg.publish(out)
+        ok, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        if ok:
+            self.pub_dbg.publish(CompressedImage(header=header, format="jpeg", data=jpg.tobytes()))
 
 
 def main():
