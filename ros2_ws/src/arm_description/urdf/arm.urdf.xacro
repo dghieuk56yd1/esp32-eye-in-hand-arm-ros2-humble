@@ -25,8 +25,8 @@
   <xacro:property name="roll_off" value="0.040"/>  <!-- elbow -> wrist roll servo (visual only) -->
   <xacro:property name="fore_l"   value="0.130"/>  <!-- elbow axis -> wrist pitch axis (measured 13 cm) -->
   <xacro:property name="hand_l"   value="0.040"/>  <!-- visual only -->
-  <xacro:property name="tool_l"   value="0.0865"/> <!-- wrist pitch axis -> gripping point TODO: real gripper points sideways, see photos -->
-  <!-- measured: shoulder->elbow 120, elbow->J5 130 mm; table -> shoulder axis 92.5 mm (= paper) -->
+  <xacro:property name="tool_l"   value="0.100"/>  <!-- wrist pitch axis -> between the finger tips (measured 10 cm) -->
+  <!-- measured: shoulder->elbow 120, elbow->J5 130, J5->finger tips 100 mm (reach 350); table -> shoulder axis 92.5 mm (= paper) -->
   <!-- Green camera + HC-SR04 plate: fixed on top of the wrist-pitch joint (link5), sticking out
        sideways perpendicular to the pitch axis, sensors looking along the gripper.
        ESTIMATED from photos - measure on the real arm (all from the J5 pitch axis):
@@ -35,9 +35,9 @@
          us_x     : distance gripper axis -> centre between the two sonar "eyes"
          cam_z    : height of the plate's top face above the J5 axis (arm straight up) -->
   <xacro:property name="cam_side" value="-1"/>
-  <xacro:property name="cam_x"    value="0.045"/>
-  <xacro:property name="us_x"     value="0.075"/>
-  <xacro:property name="cam_z"    value="0.032"/>
+  <xacro:property name="cam_x"    value="0.045"/>  <!-- from the top-view photo (~4.5-5 cm) -->
+  <xacro:property name="us_x"     value="0.065"/>  <!-- sonar centre 2 cm beyond the camera (measured) -->
+  <xacro:property name="cam_z"    value="0.021"/>  <!-- plate bottom 9 mm above J5 axis (measured) + ~12 mm plate -->
   <xacro:property name="link_r"   value="0.020"/>
 
   <!-- servo specs (datasheet @4.8-6 V): MG996R ~0.92-1.08 N.m, 0.17-0.14 s/60deg; MG90S ~0.18-0.22 N.m, 0.10-0.08 s/60deg.

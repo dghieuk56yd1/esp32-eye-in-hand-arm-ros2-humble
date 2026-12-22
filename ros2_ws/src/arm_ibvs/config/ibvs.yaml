@@ -11,7 +11,8 @@ ibvs_node:
     target_offset_px: [0.0, 0.0]   # tune: pixel where the object sits when it is between the fingers
     align_tol: 0.03
     align_cycles: 10
-    grasp_depth: 0.11              # sonar reading at grasp; paper: sonar 7-10 cm behind the claws, grasp at 10-12 cm
+    grasp_depth: 0.09              # sonar reading at grasp: sonar ~6.7 cm behind the finger tips and 6.5 cm to the side
+                                   # (sees mostly the table next to the object) -> tune in block 14
     depth_tol: 0.01
     object_width_m: 0.06
     range_max_age: 0.3
@@ -23,7 +24,7 @@ ibvs_node:
     lift_speed: 0.05
     pose_kp: 1.5
     pose_tol: 0.03
-    search_pose: [0.0, 0.6, 1.0, 0.0, 1.2]   # [J1 base, J2, J3, J4 roll, J5 pitch]
+    search_pose: [0.0, 0.52, 0.99, 0.0, 1.49]   # [J1..J5]; camera 18 cm above table, looking down at x~26 cm
     place_pose: [-1.339, 0.564, 0.709, 0.0, 1.346]   # recorded with arm_teleop 2026-12-21
     sweep_amplitude: 1.2
     sweep_speed: 0.3
