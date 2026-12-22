@@ -14,11 +14,11 @@
     <joint name="joint4" value="0"/>
     <joint name="joint5" value="0"/>
   </group_state>
-  <!-- camera ~18 cm above the table looking almost straight down (8 deg) at x ~ 26 cm,
-       just beyond the grasp zone (gripper vertical reaches the table at x = 20-25 cm) -->
+  <!-- camera ~23 cm above the table, sees the table x = 22-38 cm, y = +-9 cm (centre ~29 cm);
+       gripper vertical reaches the table at x = 20-25 cm -->
   <group_state name="search" group="arm">
     <joint name="joint1" value="0"/>
-    <joint name="joint2" value="0.52"/>
+    <joint name="joint2" value="0.30"/>
     <joint name="joint3" value="0.99"/>
     <joint name="joint4" value="0"/>
     <joint name="joint5" value="1.49"/>

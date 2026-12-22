@@ -24,7 +24,7 @@ ibvs_node:
     lift_speed: 0.05
     pose_kp: 1.5
     pose_tol: 0.03
-    search_pose: [0.0, 0.52, 0.99, 0.0, 1.49]   # [J1..J5]; camera 18 cm above table, looking down at x~26 cm
+    search_pose: [0.0, 0.30, 0.99, 0.0, 1.49]   # [J1..J5]; camera 23 cm above table, sees x = 22-38 cm
     place_pose: [-1.339, 0.564, 0.709, 0.0, 1.346]   # recorded with arm_teleop 2026-12-21
     sweep_amplitude: 1.2
     sweep_speed: 0.3
