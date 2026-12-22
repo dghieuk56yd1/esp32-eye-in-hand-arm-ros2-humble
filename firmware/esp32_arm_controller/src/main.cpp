@@ -61,20 +61,11 @@ static void write_servo(int i, float deg) {
   servos[i].writeMicroseconds((int)us);
 }
 
-// ---------------- HC-SR04 (interrupt based, non blocking) ----------------
-static volatile uint32_t echo_rise_us = 0;
-static volatile uint32_t echo_width_us = 0;
-static volatile bool echo_ready = false;
-
-static void IRAM_ATTR echo_isr() {
-  const uint32_t now = micros();
-  if (digitalRead(US_ECHO_PIN)) {
-    echo_rise_us = now;
-  } else {
-    echo_width_us = now - echo_rise_us;
-    echo_ready = true;
-  }
-}
+// ---------------- HC-SR04 (pulseIn, same as the classic test sketch) ----------------
+// The interrupt version read -1 on this module while a plain pulseIn sketch worked.
+// pulseIn blocks at most US_ECHO_TIMEOUT_US (~15 ms) every US_PERIOD_MS (50 ms); servo
+// steps are time based and the UART buffers incoming J lines meanwhile.
+constexpr uint32_t US_ECHO_TIMEOUT_US = 15000;  // 15 ms ~ 2.5 m
 
 static float range_hist[3] = {-1, -1, -1};
 static uint8_t range_idx = 0;
@@ -88,25 +79,23 @@ static void ultrasonic_update() {
   const uint32_t now = millis();
   if (now - last_trig_ms < US_PERIOD_MS) return;
 
-  // publish result of previous trigger
-  float r = -1.0f;
-  if (echo_ready) {
-    r = echo_width_us * 343.0f / 2.0f / 1e6f;
-    if (r < US_MIN_RANGE_M || r > US_MAX_RANGE_M) r = -1.0f;
-  }
-  range_hist[range_idx] = r;
-  range_idx = (range_idx + 1) % 3;
-  const float m = median3(range_hist[0], range_hist[1], range_hist[2]);
-  Serial.printf("R,%.3f\n", m);
+  last_trig_ms = now;
 
-  // new trigger
-  echo_ready = false;
   digitalWrite(US_TRIG_PIN, LOW);
   delayMicroseconds(2);
   digitalWrite(US_TRIG_PIN, HIGH);
   delayMicroseconds(10);
   digitalWrite(US_TRIG_PIN, LOW);
-  last_trig_ms = now;
+  const unsigned long width_us = pulseIn(US_ECHO_PIN, HIGH, US_ECHO_TIMEOUT_US);  // 0 = timeout
+
+  float r = -1.0f;
+  if (width_us > 0) {
+    r = width_us * 343.0f / 2.0f / 1e6f;
+    if (r < US_MIN_RANGE_M || r > US_MAX_RANGE_M) r = -1.0f;
+  }
+  range_hist[range_idx] = r;
+  range_idx = (range_idx + 1) % 3;
+  Serial.printf("R,%.3f\n", median3(range_hist[0], range_hist[1], range_hist[2]));
 }
 
 // ---------------- serial protocol ----------------
@@ -200,7 +189,7 @@ void setup() {
 
   pinMode(US_TRIG_PIN, OUTPUT);
   pinMode(US_ECHO_PIN, INPUT);
-  attachInterrupt(digitalPinToInterrupt(US_ECHO_PIN), echo_isr, CHANGE);
+  digitalWrite(US_TRIG_PIN, LOW);
 }
 
 void loop() {
