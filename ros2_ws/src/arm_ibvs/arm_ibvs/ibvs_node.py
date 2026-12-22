@@ -96,6 +96,7 @@ class IbvsNode(Node):
         self.align_count = 0
         self.motion_end = 0.0
         self.servo_started = False
+        self.pose_err = 0.0
         self.enabled = bool(g("auto_start"))
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -201,7 +202,8 @@ class IbvsNode(Node):
     def goto_pose(self, pose) -> bool:
         """P-control toward a joint pose through Servo; returns True when reached."""
         err = np.array(pose) - np.array([self.q[j] for j in self.arm_joints])
-        if np.max(np.abs(err)) < self.g("pose_tol"):
+        self.pose_err = float(np.max(np.abs(err)))
+        if self.pose_err < self.g("pose_tol"):
             self.stop()
             return True
         v = np.clip(self.g("pose_kp") * err, -self.g("max_joint_vel"), self.g("max_joint_vel"))
@@ -238,7 +240,17 @@ class IbvsNode(Node):
                 self.set_state(S.SEARCH_GOTO)
 
         elif st == S.SEARCH_GOTO:
-            if self.goto_pose(self.g("search_pose")):
+            reached = self.goto_pose(self.g("search_pose"))
+            if t_in % 1.0 < 1.0 / self.g("rate"):
+                self.get_logger().info(f"SEARCH_GOTO: max joint error {self.pose_err:.3f} rad, "
+                                       f"target {'seen' if self.target_fresh() else 'not seen'}")
+            # close enough and the object is already in view: start aligning; a joint that
+            # cannot quite reach the pose (servo deadband, Servo halt) no longer blocks here
+            if self.target_fresh() and (reached or self.pose_err < 0.15 or t_in > 8.0):
+                self.stop()
+                self.set_state(S.ALIGN)
+            elif reached or t_in > 8.0:
+                self.stop()
                 self.set_state(S.SEARCH_SWEEP)
 
         elif st == S.SEARCH_SWEEP:
