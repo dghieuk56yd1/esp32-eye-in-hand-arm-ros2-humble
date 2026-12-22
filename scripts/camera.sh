@@ -1,11 +1,19 @@
 #!/bin/bash
 # Wrist USB camera -> /camera/image_raw, /camera/camera_info.
-# Different device?  VIDEO=/dev/video2 ./scripts/camera.sh
+# The /dev/videoN number can change; we look the wrist webcam up by its stable by-id name
+# and pass the real device (usb_cam cannot follow the by-id symlink itself).
+# Override:  VIDEO=/dev/video2 ./scripts/camera.sh
 source "$(dirname "$0")/_env.sh"
-if [ -n "$VIDEO" ]; then
-  ros2 run usb_cam usb_cam_node_exe --ros-args \
-    --params-file "$REPO/ros2_ws/src/arm_bringup/config/camera.yaml" -p video_device:="$VIDEO" \
-    -r image_raw:=/camera/image_raw -r camera_info:=/camera/camera_info -r __node:=wrist_camera
-else
-  ros2 launch arm_bringup camera.launch.py
+BYID="${CAM_BYID:-/dev/v4l/by-id/usb-Sonix_Technology_Co.__Ltd._Webcam_Webcam-video-index0}"
+if [ -z "$VIDEO" ]; then
+  if [ -e "$BYID" ]; then
+    VIDEO="$(readlink -f "$BYID")"
+  else
+    echo "!! wrist camera not found at $BYID (unplugged?). Devices:"; v4l2-ctl --list-devices 2>/dev/null || ls /dev/video*
+    exit 1
+  fi
 fi
+echo "wrist camera: $VIDEO"
+ros2 run usb_cam usb_cam_node_exe --ros-args -r __node:=wrist_camera \
+  --params-file "$REPO/ros2_ws/src/arm_bringup/config/camera.yaml" -p video_device:="$VIDEO" \
+  -r image_raw:=/camera/image_raw -r camera_info:=/camera/camera_info
