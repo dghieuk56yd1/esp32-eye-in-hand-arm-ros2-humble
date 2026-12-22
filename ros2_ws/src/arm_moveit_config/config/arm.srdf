@@ -15,14 +15,13 @@
     <joint name="joint5" value="0"/>
   </group_state>
   <!-- keep J3/J5 >= 0.05 rad inside their limits, or MoveIt Servo halts (joint_limit_margin);
-       camera ~23 cm above the table, sees the table x = 22-38 cm, y = +-9 cm (centre ~29 cm);
-       gripper vertical reaches the table at x = 20-25 cm -->
+       recorded on the real arm with arm_teleop (2026-12-23): whole bottle in view -->
   <group_state name="search" group="arm">
     <joint name="joint1" value="0"/>
-    <joint name="joint2" value="0.30"/>
-    <joint name="joint3" value="0.97"/>
+    <joint name="joint2" value="-0.183"/>
+    <joint name="joint3" value="1.0"/>
     <joint name="joint4" value="0"/>
-    <joint name="joint5" value="1.45"/>
+    <joint name="joint5" value="1.44"/>
   </group_state>
   <!-- recorded on the real arm with arm_teleop (2026-12-21) -->
   <group_state name="place" group="arm">
