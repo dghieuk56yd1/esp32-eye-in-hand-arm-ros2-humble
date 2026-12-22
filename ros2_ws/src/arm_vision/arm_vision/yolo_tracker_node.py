@@ -37,6 +37,7 @@ class YoloTrackerNode(Node):
         p("target_classes", [""])
         p("lost_timeout", 1.0)
         p("publish_debug_image", True)
+        p("draw_all", False)   # debug image: also draw classes the arm will not grasp (grey)
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
 
         from ultralytics import YOLO  # heavy import, keep it local
@@ -63,6 +64,7 @@ class YoloTrackerNode(Node):
         self.selector = None
         self.lost_timeout = gp("lost_timeout")
         self.debug = gp("publish_debug_image")
+        self.draw_all = gp("draw_all")
 
         self.latest = None        # newest image; older ones are dropped (no queueing lag)
         self.n_frames = 0
@@ -182,6 +184,8 @@ class YoloTrackerNode(Node):
         for t in tracks:
             locked = target is not None and t.track_id == target.track_id
             lockable = not self.wanted or t.cls_name in self.wanted
+            if not lockable and not self.draw_all:
+                continue
             color = (0, 0, 255) if locked else ((0, 255, 0) if lockable else (160, 160, 160))
             p1 = (int(t.cx - t.w / 2), int(t.cy - t.h / 2))
             p2 = (int(t.cx + t.w / 2), int(t.cy + t.h / 2))

@@ -13,3 +13,4 @@ yolo_tracker:
     target_classes: ["bottle", "remote", "cup", "sports ball", "apple", "orange"]
     lost_timeout: 2.0            # s without the locked ID before choosing a new target
     publish_debug_image: true
+    draw_all: false              # true = also draw non-graspable classes (grey boxes)
