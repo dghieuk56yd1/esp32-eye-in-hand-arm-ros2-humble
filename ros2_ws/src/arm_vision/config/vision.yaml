@@ -9,8 +9,8 @@ yolo_tracker:
     iou: 0.5
     tracker: bytetrack_arm.yaml  # config/bytetrack_arm.yaml: keeps IDs through flicker
     # COCO classes the arm may LOCK on (all classes are still detected and drawn); [""] = any
-    # "remote": COCO often calls the small Probi bottle seen from above a remote (temporary, until a custom model)
-    target_classes: ["bottle", "remote", "cup", "sports ball", "apple", "orange"]
+    # a track first seen as one of these stays lockable if YOLO later calls it something else
+    target_classes: ["bottle", "cup", "sports ball", "apple", "orange"]
     lost_timeout: 2.0            # s without the locked ID before choosing a new target
     publish_debug_image: true
     draw_all: false              # true = also draw non-graspable classes (grey boxes)
