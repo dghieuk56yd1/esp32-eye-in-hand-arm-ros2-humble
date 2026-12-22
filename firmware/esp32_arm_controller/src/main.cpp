@@ -10,11 +10,16 @@
 // ESP32 -> PC:  "S,<q1>,...,<q6>\n"                    currently commanded joint positions (rad, after rate limit)
 //               "R,<range_m>\n"                        ultrasonic range in m (-1 = invalid)
 //               "K\n"                                  pong
+// Boot pose: the last pose is kept in flash (NVS). Opening the serial port resets the ESP32;
+// without this, every reset made the servos jump to the zero pose at full speed.
 #include <Arduino.h>
 #include <ESP32Servo.h>
+#include <Preferences.h>
 #include "config.h"
 
 static Servo servos[NUM_JOINTS];
+static Preferences prefs;
+static float saved_deg[NUM_JOINTS];
 
 static float target_deg[NUM_JOINTS];
 static float current_deg[NUM_JOINTS];
@@ -98,6 +103,26 @@ static void ultrasonic_update() {
   Serial.printf("R,%.3f\n", median3(range_hist[0], range_hist[1], range_hist[2]));
 }
 
+// ---------------- boot pose in flash ----------------
+static void save_pose(bool force) {
+  float diff = 0;
+  for (int i = 0; i < NUM_JOINTS; ++i) diff = max(diff, fabsf(current_deg[i] - saved_deg[i]));
+  if (!force && diff < 1.0f) return;  // limit flash writes
+  prefs.putBytes("pose", current_deg, sizeof(current_deg));
+  memcpy(saved_deg, current_deg, sizeof(saved_deg));
+}
+
+static void pose_save_update() {
+  // save a settled pose every 2 s (only if it changed): after a reset the arm resumes from it
+  static uint32_t last_ms = 0;
+  const uint32_t now = millis();
+  if (now - last_ms < 2000) return;
+  last_ms = now;
+  for (int i = 0; i < NUM_JOINTS; ++i)
+    if (fabsf(target_deg[i] - current_deg[i]) > 0.5f) return;  // still moving
+  save_pose(false);
+}
+
 // ---------------- serial protocol ----------------
 static char line_buf[128];
 static size_t line_len = 0;
@@ -105,9 +130,9 @@ static size_t line_len = 0;
 static void handle_line(char *line) {
   switch (line[0]) {
     case 'P': Serial.print("K\n"); return;
-    case 'H': holding = true; freeze_targets(); return;
+    case 'H': holding = true; freeze_targets(); save_pose(true); return;
     case 'E': holding = false; attach_all(); last_cmd_ms = millis(); return;
-    case 'D': freeze_targets(); detach_all(); return;
+    case 'D': freeze_targets(); save_pose(true); detach_all(); return;
     default: break;
   }
   if (line[0] != 'J' || line[1] != ',' || holding) return;
@@ -178,8 +203,14 @@ void setup() {
   ESP32PWM::allocateTimer(2);
   ESP32PWM::allocateTimer(3);
 
+  // start from the pose saved before the reset (the servos did not move), else the zero pose
+  prefs.begin("arm", false);
+  float boot[NUM_JOINTS];
+  const bool have = prefs.getBytes("pose", boot, sizeof(boot)) == sizeof(boot);
   for (int i = 0; i < NUM_JOINTS; ++i) {
-    target_deg[i] = current_deg[i] = rad_to_servo_deg(i, 0.0f);
+    const float zero = rad_to_servo_deg(i, 0.0f);
+    float d = (have && !isnan(boot[i])) ? clampf(boot[i], SERVOS[i].min_deg, SERVOS[i].max_deg) : zero;
+    target_deg[i] = current_deg[i] = saved_deg[i] = d;
     servos[i].setPeriodHertz(SERVO_FREQ_HZ);
     servos[i].attach(SERVOS[i].pin, SERVOS[i].min_us, SERVOS[i].max_us);
     write_servo(i, current_deg[i]);
@@ -196,9 +227,11 @@ void loop() {
   serial_update();
   if (cmd_seen && !wd_tripped && millis() - last_cmd_ms > CMD_TIMEOUT_MS) {
     freeze_targets();  // PC silent: stop where we are (servos keep holding torque)
+    save_pose(true);
     wd_tripped = true;
   }
   servo_update();
   ultrasonic_update();
   state_update();
+  pose_save_update();
 }
