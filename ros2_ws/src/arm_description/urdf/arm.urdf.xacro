@@ -167,12 +167,12 @@
   <joint name="joint2" type="revolute">  <!-- shoulder -->
     <parent link="link1"/><child link="link2"/>
     <origin xyz="0 0 ${shoulder_h}"/><axis xyz="0 1 0"/>
-    <limit lower="-1.484" upper="1.134" velocity="${vel}" effort="${eff_big}"/>
+    <limit lower="-1.680" upper="1.220" velocity="${vel}" effort="${eff_big}"/>  <!-- x1.133 after servo scale (2026-12-23) -->
   </joint>
   <joint name="joint3" type="revolute">  <!-- elbow -->
     <parent link="link2"/><child link="link3"/>
     <origin xyz="0 0 ${upper_l}"/><axis xyz="0 1 0"/>
-    <limit lower="-1.571" upper="1.047" velocity="${vel}" effort="${eff_big}"/>
+    <limit lower="-1.830" upper="1.220" velocity="${vel}" effort="${eff_big}"/>  <!-- x1.167 after servo scale (2026-12-23) -->
   </joint>
   <joint name="joint4" type="revolute">  <!-- wrist ROLL (about the forearm) -->
     <parent link="link3"/><child link="link4"/>
