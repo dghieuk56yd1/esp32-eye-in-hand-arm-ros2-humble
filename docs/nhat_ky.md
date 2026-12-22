@@ -182,6 +182,34 @@ ros2 run arm_ibvs arm_teleop
 
 ---
 
+## Buổi 22–23/12 (đêm): camera cổ tay + YOLO
+
+**Mục tiêu**: camera robot lên hình, calibrate, YOLO chạy mượt.
+
+| Bước | Lệnh | Giải thích |
+|---|---|---|
+| Cài YOLO | `./scripts/install_yolo.sh` | ultralytics + lap (ByteTrack); ghim `numpy<2`, `setuptools<80`, `packaging>=24.2` để colcon không lỗi |
+| Build | `./scripts/build.sh` | build 6 package |
+| Bật camera | `./scripts/camera.sh` | tự tìm webcam Sonix theo tên by-id (không nhầm cam laptop), MJPEG 640x480 30 Hz |
+| Xem ảnh | `./scripts/view_camera.sh camera` | xem ảnh nén JPEG (nhẹ, không lag) |
+| Calibrate | `./scripts/calib_camera.sh` rồi `./scripts/save_calib.sh` | lắc bàn cờ 8x6 ô 25 mm đến khi X/Y/Size/Skew xanh → CALIBRATE → SAVE; kết quả fx=fy≈764, cx 319.5, cy 239.5 |
+| Kiểm tra tốc độ | `./scripts/check.sh` | in RMW + tốc độ topic ảnh |
+| YOLO | `./scripts/vision.sh` + `./scripts/view_camera.sh yolo` | phát hiện + bám vật, ảnh debug có khung |
+
+**Kết quả**: camera ~18.5 Hz, YOLO 18.5 FPS, 13 ms/khung (GPU).
+
+**Lỗi gặp & cách sửa**
+| Lỗi | Nguyên nhân | Sửa |
+|---|---|---|
+| colcon lỗi sau khi cài YOLO | setuptools 84 / packaging cũ | ghim phiên bản, xóa `build/ install/` rồi build lại |
+| Hiện cam laptop | `/dev/videoN` đổi số | camera.sh dùng tên by-id + `readlink -f` |
+| `throwing char*` | chạy 2 camera cùng lúc | chỉ chạy 1 ô camera |
+| Calib lệch (cx 469, cy 34) | thiếu mẫu, ước lượng tự do | calib lại với `--fix-principal-point` |
+| Lag, YOLO nhận chậm | DDS gửi ảnh thô nặng, xử lý dồn hàng | CycloneDDS + topic `compressed` + chỉ xử lý khung mới nhất |
+| Camera chỉ 3 Hz | YUYV không nén vượt băng thông USB của webcam | chuyển sang MJPEG 30 Hz (`PIX=yuyv2rgb` để quay lại) |
+
+---
+
 ## Số liệu hiện tại
 
 **Calibrate servo (`config.h`)**
@@ -202,7 +230,7 @@ ros2 run arm_ibvs arm_teleop
 
 ## Việc tiếp theo
 1. Calibrate servo kẹp (`widen 6`, `open`, `close`).
-2. Phần camera: `usb_cam`, calibrate bằng bàn cờ [checkerboard_8x6_25mm.svg](checkerboard_8x6_25mm.svg), chạy YOLO + ByteTrack.
+2. ~~Camera + calibrate + YOLO~~ ✅ — còn: kiểm tra khóa vật đích (cup/bottle...).
 3. HC-SR04: VCC 5 V, Echo qua 1 kΩ + 2 kΩ, kiểm tra 5–30 cm.
 4. Đo các kích thước còn thiếu → sửa URDF.
 5. Ghép: IBVS căn vật → tiến lại → gắp → thả → thí nghiệm → báo cáo.
