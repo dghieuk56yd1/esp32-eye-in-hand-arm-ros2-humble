@@ -19,6 +19,13 @@ echo "wrist camera: $VIDEO"
 if command -v v4l2-ctl >/dev/null; then
   v4l2-ctl -d "$VIDEO" -c exposure_dynamic_framerate=0 2>/dev/null
   v4l2-ctl -d "$VIDEO" -c exposure_auto_priority=0 2>/dev/null
+  # Still slow in the dark? fixed exposure, e.g.  EXPOSURE=150 ./scripts/camera.sh
+  # (units of 100 us -> 150 = 15 ms; lower = darker but always full fps)
+  if [ -n "$EXPOSURE" ]; then
+    v4l2-ctl -d "$VIDEO" -c auto_exposure=1 -c exposure_time_absolute="$EXPOSURE" 2>/dev/null \
+      || v4l2-ctl -d "$VIDEO" -c exposure_auto=1 -c exposure_absolute="$EXPOSURE" 2>/dev/null
+  fi
+  echo "exposure: $(v4l2-ctl -d "$VIDEO" --list-ctrls 2>/dev/null | grep -E 'auto_exposure|exposure_auto |exposure_time_absolute|exposure_absolute|dynamic_framerate|auto_priority' | awk '{print $1"="$NF}' | tr '\n' ' ')"
 fi
 ros2 run usb_cam usb_cam_node_exe --ros-args -r __node:=wrist_camera \
   --params-file "$REPO/ros2_ws/src/arm_bringup/config/camera.yaml" -p video_device:="$VIDEO" \
