@@ -14,6 +14,12 @@ if [ -z "$VIDEO" ]; then
   fi
 fi
 echo "wrist camera: $VIDEO"
+# Keep the frame rate in dim light: stop auto-exposure from lowering the fps
+# (the control name differs between kernels; unknown ones are ignored).
+if command -v v4l2-ctl >/dev/null; then
+  v4l2-ctl -d "$VIDEO" -c exposure_dynamic_framerate=0 2>/dev/null
+  v4l2-ctl -d "$VIDEO" -c exposure_auto_priority=0 2>/dev/null
+fi
 ros2 run usb_cam usb_cam_node_exe --ros-args -r __node:=wrist_camera \
   --params-file "$REPO/ros2_ws/src/arm_bringup/config/camera.yaml" -p video_device:="$VIDEO" \
   -r image_raw:=/camera/image_raw -r camera_info:=/camera/camera_info \
