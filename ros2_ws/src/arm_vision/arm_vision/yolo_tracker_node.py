@@ -78,7 +78,18 @@ class YoloTrackerNode(Node):
                                  self.on_image, qos_profile_sensor_data)
         self.create_timer(0.005, self.process)
         self.create_service(Trigger, "~/reset_lock", self.on_reset)
+        # track id -> wanted class it was first seen as (YOLO may flip bottle <-> vase on one track)
+        self.track_cls = {}
+        self._dup_timer = self.create_timer(2.0, self.check_duplicate)
         self.get_logger().info(f"YOLO model {gp('model')} ready, classes={wanted or 'all'}")
+
+    def check_duplicate(self):
+        self._dup_timer.cancel()
+        n = self.count_publishers("/vision/target")
+        if n > 1:
+            self.get_logger().error(
+                f"{n} publishers on /vision/target: another yolo_tracker is running. "
+                "Stop the other ./scripts/vision.sh, IDs and the arm control get mixed up.")
 
     def on_reset(self, _req, res):
         if self.selector:
@@ -116,7 +127,16 @@ class YoloTrackerNode(Node):
         if boxes is not None and boxes.id is not None:
             for xywh, tid, c, cls in zip(boxes.xywh.tolist(), boxes.id.int().tolist(),
                                          boxes.conf.tolist(), boxes.cls.int().tolist()):
-                tracks.append(Track(tid, res.names[cls], c, *xywh))
+                name = res.names[cls]
+                if self.wanted:
+                    if name in self.wanted:
+                        self.track_cls.setdefault(tid, name)
+                    elif tid in self.track_cls:
+                        name = self.track_cls[tid]  # same track, class flicker: keep it lockable
+                tracks.append(Track(tid, name, c, *xywh))
+            if len(self.track_cls) > 500:
+                live = {t.track_id for t in tracks}
+                self.track_cls = {k: v for k, v in self.track_cls.items() if k in live}
 
         now = self.get_clock().now().nanoseconds * 1e-9
         lockable = [t for t in tracks if not self.wanted or t.cls_name in self.wanted]

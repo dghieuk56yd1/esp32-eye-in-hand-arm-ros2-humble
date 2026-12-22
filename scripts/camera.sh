@@ -5,6 +5,9 @@
 # Override:  VIDEO=/dev/video2 ./scripts/camera.sh
 # Format:    default MJPEG 30 Hz; old raw mode:  PIX=yuyv2rgb FPS=25 ./scripts/camera.sh
 source "$(dirname "$0")/_env.sh"
+# Only one instance (two nodes publishing the same topics look like ID jumps / crashes)
+exec 9>/tmp/arm_camera.lock
+flock -n 9 || { echo "!! camera is already running in another terminal: stop it (Ctrl+C) first"; exit 1; }
 BYID="${CAM_BYID:-/dev/v4l/by-id/usb-Sonix_Technology_Co.__Ltd._Webcam_Webcam-video-index0}"
 if [ -z "$VIDEO" ]; then
   if [ -e "$BYID" ]; then
