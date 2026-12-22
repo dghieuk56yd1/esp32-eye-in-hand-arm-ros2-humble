@@ -21,12 +21,12 @@
   <xacro:property name="base_h"   value="0.060"/>
   <xacro:property name="base_r"   value="0.060"/>
   <xacro:property name="shoulder_h" value="0.0325"/>
-  <xacro:property name="upper_l"  value="0.1125"/> <!-- a2: shoulder -> elbow -->
+  <xacro:property name="upper_l"  value="0.120"/>  <!-- a2: shoulder -> elbow (measured 12 cm; paper 112.5) -->
   <xacro:property name="roll_off" value="0.040"/>  <!-- elbow -> wrist roll servo (visual only) -->
-  <xacro:property name="fore_l"   value="0.088"/>  <!-- elbow axis -> wrist pitch axis   TODO measure -->
+  <xacro:property name="fore_l"   value="0.130"/>  <!-- elbow axis -> wrist pitch axis (measured 13 cm) -->
   <xacro:property name="hand_l"   value="0.040"/>  <!-- visual only -->
-  <xacro:property name="tool_l"   value="0.0865"/> <!-- wrist pitch axis -> gripping point TODO measure -->
-  <!-- placeholder reach shoulder -> tool0 = 112.5 + 88 + 86.5 = 287 mm (paper: ~280 mm) -->
+  <xacro:property name="tool_l"   value="0.0865"/> <!-- wrist pitch axis -> gripping point TODO: real gripper points sideways, see photos -->
+  <!-- measured: shoulder->elbow 120, elbow->J5 130 mm; table -> shoulder axis 92.5 mm (= paper) -->
   <!-- Green camera + HC-SR04 plate: fixed on top of the wrist-pitch joint (link5), sticking out
        sideways perpendicular to the pitch axis, sensors looking along the gripper.
        ESTIMATED from photos - measure on the real arm (all from the J5 pitch axis):
