@@ -8,4 +8,4 @@ PORT="${PORT:-/dev/ttyUSB0}"
 if [ -z "$RMW_IMPLEMENTATION" ] && [ -f /opt/ros/humble/lib/librmw_cyclonedds_cpp.so ]; then
   export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 fi
-export ROS_LOCALHOST_ONLY="${ROS_LOCALHOST_ONLY:-1}"   # everything runs on this laptop
+# (no ROS_LOCALHOST_ONLY: with CycloneDDS on Humble it breaks discovery unless loopback multicast is on)
