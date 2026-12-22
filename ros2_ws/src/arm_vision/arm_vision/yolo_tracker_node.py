@@ -7,6 +7,7 @@ Publishes:
 Service:
   ~/reset_lock          std_srvs/Trigger              drop the current target
 """
+import os
 import time
 
 import cv2
@@ -41,6 +42,15 @@ class YoloTrackerNode(Node):
         from ultralytics import YOLO  # heavy import, keep it local
 
         self.model = YOLO(gp("model"))
+        # tracker: a bare file name found in this package's config/ (e.g. bytetrack_arm.yaml)
+        # is used from there; otherwise ultralytics looks it up itself (bytetrack.yaml)
+        self.tracker = gp("tracker")
+        if not os.path.isabs(self.tracker):
+            from ament_index_python.packages import get_package_share_directory
+            cand = os.path.join(get_package_share_directory("arm_vision"), "config", self.tracker)
+            if os.path.exists(cand):
+                self.tracker = cand
+        self.get_logger().info(f"tracker: {self.tracker}")
         names = self.model.names  # {id: name}
         wanted = [c for c in gp("target_classes") if c]
         unknown = [c for c in wanted if c not in names.values()]
@@ -96,7 +106,7 @@ class YoloTrackerNode(Node):
             self.selector = TargetSelector(w, h, self.lost_timeout)
 
         res = self.model.track(
-            frame, persist=True, tracker=self.get_parameter("tracker").value,
+            frame, persist=True, tracker=self.tracker,
             conf=self.get_parameter("conf").value, iou=self.get_parameter("iou").value,
             imgsz=self.get_parameter("imgsz").value, device=self.get_parameter("device").value,
             verbose=False)[0]

@@ -2,13 +2,13 @@ yolo_tracker:
   ros__parameters:
     # JPEG stream (~40 KB/frame): raw 640x480 images (~900 KB) lag badly over DDS
     image_topic: /camera/image_raw/compressed
-    model: yolov8n.pt            # or a fine-tuned best.pt (absolute path)
+    model: yolov8s.pt            # small: finds objects at odd angles better than n (~20 ms on GPU); n = faster
     device: "0"                  # CUDA GPU (torch.cuda.is_available() == True); use cpu otherwise
     imgsz: 640
-    conf: 0.3
+    conf: 0.15                   # low-score boxes go to ByteTrack (keeps the ID); new tracks still need 0.3
     iou: 0.5
-    tracker: bytetrack.yaml      # ultralytics built-in ByteTrack config
+    tracker: bytetrack_arm.yaml  # config/bytetrack_arm.yaml: keeps IDs through flicker
     # COCO classes the arm may LOCK on (all classes are still detected and drawn); [""] = any
     target_classes: ["bottle", "cup", "sports ball", "apple", "orange"]
-    lost_timeout: 1.0            # s without the locked ID before choosing a new target
+    lost_timeout: 2.0            # s without the locked ID before choosing a new target
     publish_debug_image: true
