@@ -8,17 +8,17 @@ ibvs_node:
     gain: 0.8
     damping: 0.03
     max_joint_vel: 0.6
-    target_offset_px: [0.0, 0.0]   # tune: pixel where the object sits when it is between the fingers
+    target_offset_px: [85.7, 95.4] # object pixel (405, 335) - principal point, measured 2026-12-23 at pre-grasp
+                                   # (gripper 11 cm straight above the bottle, real arm)
     align_tol: 0.03
     align_cycles: 10
-    grasp_depth: 0.09              # sonar reading at grasp: sonar ~6.7 cm behind the finger tips and 6.5 cm to the side
-                                   # (sees mostly the table next to the object) -> tune in block 14
+    grasp_depth: 0.186             # sonar reading at pre-grasp (sees the table beside the bottle), measured 2026-12-23
     depth_tol: 0.01
     object_width_m: 0.06
     range_max_age: 0.3
     target_timeout: 0.7
 
-    reach_distance: 0.02
+    reach_distance: 0.11           # blind move straight down the gripper axis: pre-grasp -> grasp (11 cm)
     reach_speed: 0.03
     lift_distance: 0.08
     lift_speed: 0.05
