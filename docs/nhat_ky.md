@@ -210,6 +210,36 @@ ros2 run arm_ibvs arm_teleop
 
 ---
 
+## Buổi 23/12 (rạng sáng): khối 10–12
+
+### Khối 10: YOLO + ByteTrack khóa vật
+| Việc | Kết quả / cách làm |
+|---|---|
+| Vật gắp | chai Probi **nằm** (đứng thì camera nhìn từ trên chỉ thấy nắp, YOLO không nhận) |
+| ID nhảy liên tục | do **2 node `yolo_tracker`** chạy cùng lúc → `vision.sh`/`camera.sh` giờ chặn chạy lần 2 |
+| Nhấc chai sang chỗ khác | ByteTrack cấp ID mới (bình thường); luật khóa: ID mới gần chỗ cũ hoặc ID mới duy nhất → khóa ngay |
+| 2 chai, khung đỏ nhảy sang chai kia | luật mới: vật từng xuất hiện **cùng lúc** với vật đích không bao giờ được thay chỗ |
+| Khung xám lộn xộn | ảnh debug chỉ vẽ vật gắp được (`draw_all: false`) |
+| Mô hình | `yolov8s`, `conf 0.15`, `bytetrack_arm.yaml` (giữ ID ~5 s) |
+
+### Khối 11: HC-SR04
+| Vấn đề | Sửa |
+|---|---|
+| Luôn ra −1 | VCC đang ở 3V3 + cầu chia áp → Echo chỉ ~2.2 V; dùng 3V3 thì **nối Echo thẳng D18, bỏ điện trở** |
+| Sketch test riêng chạy, firmware arm ra −1 | firmware đổi từ ngắt (interrupt) sang `pulseIn` giống sketch test |
+
+### Khối 12: đo kích thước, tư thế search
+| Việc | Kết quả |
+|---|---|
+| Đo | vai→khuỷu 12 cm, khuỷu→trục 5 13 cm, trục 5→đầu ngón 10 cm, bàn→trục vai 9.25 cm |
+| Vùng gắp | kẹp chĩa thẳng xuống chạm bàn khi vật cách tâm đế ~20–25 cm |
+| Teleop không chạy | MoveIt Servo chặn khi khớp sát giới hạn (`joint_limit_margin` 0.1 → 0.03) |
+| Search | dò bằng teleop: `[0, -0.183, 1.0, 0, 1.44]` |
+| `arm_cli` gõ `zero` không chạy | firmware đang HOLD sau khi tắt `robot_real.sh` → `arm_cli` tự gửi `E` |
+| Trục 1 quay mạnh khi mở cổng | ESP32 khởi động lại khi mở cổng serial → firmware lưu tư thế cuối vào flash, khởi động lại tiếp tục từ đó |
+
+---
+
 ## Số liệu hiện tại
 
 **Calibrate servo (`config.h`)**
@@ -230,7 +260,8 @@ ros2 run arm_ibvs arm_teleop
 
 ## Việc tiếp theo
 1. Calibrate servo kẹp (`widen 6`, `open`, `close`).
-2. ~~Camera + calibrate + YOLO~~ ✅ — còn: kiểm tra khóa vật đích (cup/bottle...).
+2. ~~Camera + calibrate + YOLO~~ ✅
+3. ~~HC-SR04~~ ✅ · ~~đo kích thước~~ ✅
 3. HC-SR04: VCC 5 V, Echo qua 1 kΩ + 2 kΩ, kiểm tra 5–30 cm.
 4. Đo các kích thước còn thiếu → sửa URDF.
 5. Ghép: IBVS căn vật → tiến lại → gắp → thả → thí nghiệm → báo cáo.
