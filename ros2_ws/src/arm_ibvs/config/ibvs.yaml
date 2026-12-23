@@ -42,6 +42,12 @@ ibvs_node:
     place_pose: [-1.339, 0.639, 0.827, 0.0, 1.346]   # recorded with arm_teleop 2026-12-21
     sweep_amplitude: 0.8           # rad, base sweep while searching
     sweep_speed: 0.25              # rad/s peak while looking for the object
+    # Settings per object class (YOLO name). height = centre above the table (m), grip = closing angle
+    # in degrees as found with "6 <deg>" in arm_cli; optional min_z, back, right (m).
+    # No grip = the gripper stays open for that object until it has been measured.
+    objects:
+      - "bottle height=0.02 grip=57"
+      - "orange height=0.03"
     gripper_open: 0.0
     gripper_closed: 1.0
     gripper_wait: 1.0

@@ -9,13 +9,15 @@
 #   stay down after REACH (10 min, Ctrl+C to end) to look and measure:  HOLD=1 NO_GRIP=1 ./scripts/ibvs.sh
 source "$(dirname "$0")/_env.sh"
 extra=()
+over=()   # settings given here win over the per-object table in ibvs.yaml
 num() { LC_ALL=C printf "%.4f" "$1"; }   # ROS wants a decimal number: 0 -> 0.0000
 [ -n "$ALIGN_ONLY" ] && extra=(-p align_cycles:=1000000)
-[ -n "$NO_GRIP" ] && extra+=(-p gripper_closed:=0.0)
-[ -n "$GRIP" ] && extra+=(-p "gripper_closed:=$(awk -v d="$GRIP" 'BEGIN{printf "%.4f", d*3.14159265/180}')")
+[ -n "$NO_GRIP" ] && over+=(grip) && extra+=(-p gripper_closed:=0.0)
+[ -n "$GRIP" ] && over+=(grip) && extra+=(-p "gripper_closed:=$(awk -v d="$GRIP" 'BEGIN{printf "%.4f", d*3.14159265/180}')")
 [ -n "$SPEED" ] && extra+=(-p "jog_scale:=$(num "$SPEED")")
-[ -n "$MIN_Z" ] && extra+=(-p "min_tool_z:=$(num "$MIN_Z")")
-[ -n "$BACK" ] && extra+=(-p "grasp_back:=$(num "$BACK")")
-[ -n "$RIGHT" ] && extra+=(-p "grasp_right:=$(num "$RIGHT")")
+[ -n "$MIN_Z" ] && over+=(min_z) && extra+=(-p "min_tool_z:=$(num "$MIN_Z")")
+[ -n "$BACK" ] && over+=(back) && extra+=(-p "grasp_back:=$(num "$BACK")")
+[ -n "$RIGHT" ] && over+=(right) && extra+=(-p "grasp_right:=$(num "$RIGHT")")
 [ -n "$HOLD" ] && extra+=(-p gripper_wait:=600.0)
+[ ${#over[@]} -gt 0 ] && extra+=(-p "overrides:=[$(IFS=,; echo "${over[*]}")]")
 ros2 run arm_ibvs ibvs_node --ros-args --params-file "$REPO/ros2_ws/src/arm_ibvs/config/ibvs.yaml" "${extra[@]}"

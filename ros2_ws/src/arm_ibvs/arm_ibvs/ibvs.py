@@ -95,3 +95,22 @@ def line_velocity(jac: np.ndarray, pos: np.ndarray, tool_z: np.ndarray, start: n
     qd = avoid_limits(solve, jac.shape[1], q, lower, upper, margin)
     peak = np.max(np.abs(qd))
     return qd * max_vel / peak if peak > max_vel else qd
+
+
+def parse_objects(rows: Sequence[str]) -> dict:
+    """["bottle height=0.02 grip=57", ...] -> {"bottle": {"height": 0.02, "grip": 57.0}, ...}"""
+    known = ("height", "grip", "min_z", "back", "right")
+    out = {}
+    for row in rows:
+        if "=" not in row:
+            continue
+        words = row.split()
+        i = next(k for k, w in enumerate(words) if "=" in w)     # class names may have spaces
+        vals = {}
+        for w in words[i:]:
+            key, _, val = w.partition("=")
+            if key not in known:
+                raise ValueError(f"objects: unknown setting '{key}' in '{row}' (use {', '.join(known)})")
+            vals[key] = float(val)
+        out[" ".join(words[:i])] = vals
+    return out

@@ -105,3 +105,12 @@ def test_line_covers_distance_even_when_the_arm_is_slow():
         t = chain.fk(q)
         assert np.linalg.norm(t[:3, 3] - (start + 0.047 * z0)) < 0.003
         assert t[:3, 2] @ z0 > np.cos(np.radians(3))
+
+
+def test_object_table():
+    import pytest
+    from arm_ibvs.ibvs import parse_objects
+    t = parse_objects(["bottle height=0.02 grip=57", "sports ball height=0.03", ""])
+    assert t == {"bottle": {"height": 0.02, "grip": 57.0}, "sports ball": {"height": 0.03}}
+    with pytest.raises(ValueError):
+        parse_objects(["orange hieght=0.03"])

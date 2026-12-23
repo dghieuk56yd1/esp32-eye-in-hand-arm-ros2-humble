@@ -21,7 +21,7 @@ from std_srvs.srv import Trigger
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from vision_msgs.msg import Detection2D
 
-from arm_ibvs.ibvs import ibvs_joint_velocity, line_velocity
+from arm_ibvs.ibvs import ibvs_joint_velocity, line_velocity, parse_objects
 from arm_ibvs.kinematics import Chain
 
 
@@ -87,6 +87,8 @@ class IbvsNode(Node):
         d("sweep_speed", 0.3)
         d("gripper_open", 0.0)
         d("gripper_closed", 1.0)
+        d("objects", [""])                     # per class: "bottle height=0.02 grip=57 min_z=.. back=.. right=.."
+        d("overrides", [""])                   # names set on the command line: win over the table
         d("gripper_wait", 1.0)
         # topics
         d("trajectory_topic", "/arm_controller/joint_trajectory")
@@ -96,6 +98,9 @@ class IbvsNode(Node):
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self.g = g
 
+        self.objects = parse_objects(g("objects"))
+        self.over = set(g("overrides"))
+        self.cls = ""
         self.arm_joints = list(g("arm_joints"))
         self.ibvs_joints = [j for j in self.arm_joints if j not in g("locked_joints")]
         self.q = {}
@@ -170,6 +175,12 @@ class IbvsNode(Node):
             self.fx, self.fy, self.cx, self.cy = msg.k[0], msg.k[4], msg.k[2], msg.k[5]
 
     def on_target(self, msg: Detection2D):
+        # the class is fixed while the arm is grasping / carrying
+        if msg.results and self.state in (S.WAIT, S.IDLE, S.SEARCH_GOTO, S.SEARCH_SWEEP, S.ALIGN):
+            cls = msg.results[0].hypothesis.class_id
+            if cls != self.cls:
+                self.cls = cls
+                self.get_logger().info(f"target is '{cls}': {self.objects.get(cls, 'default settings')}")
         self.target = msg
         self.target_t = self.now()
 
@@ -220,7 +231,7 @@ class IbvsNode(Node):
             T = self.cam_chain.fk(self.q)
             d = T[:3, :3] @ np.array([(t.x - self.cx) / self.fx, (t.y - self.cy) / self.fy, 1.0])
             if d[2] < -1e-3:
-                z = (self.g("object_height") - T[2, 3]) / d[2]
+                z = (self.obj("height", "object_height") - T[2, 3]) / d[2]
                 if 0.02 < z < 1.0:
                     return float(z)
         elif self.now() - self.range_t < self.g("range_max_age") and self.range_hist:
@@ -243,8 +254,8 @@ class IbvsNode(Node):
         # image up = away from the base, image right = right seen from the base: moving the gripper
         # back / right moves the object up / left in the image, by shift / Z*
         z_star = self.g("grasp_depth")
-        x_star = off[0] / self.fx - self.g("grasp_right") / z_star
-        y_star = off[1] / self.fy - self.g("grasp_back") / z_star
+        x_star = off[0] / self.fx - self.obj("right", "grasp_right") / z_star
+        y_star = off[1] / self.fy - self.obj("back", "grasp_back") / z_star
         return np.array([x, y, self.depth()]), np.array([x_star, y_star, self.g("grasp_depth")])
 
     def jog(self, names, vels):
@@ -320,7 +331,7 @@ class IbvsNode(Node):
         t_in = self.now() - self.state_t
         t = self.tool_chain.fk(self.q)
         left = self.line_dist - float((t[:3, 3] - self.line_start) @ self.line_dir)
-        low = self.line_dir[2] < 0 and t[2, 3] <= self.g("min_tool_z")
+        low = self.line_dir[2] < 0 and t[2, 3] <= self.obj("min_z", "min_tool_z")
         timeout = t_in > self.g("line_timeout")
         if t_in % 1.0 < 1.0 / self.g("rate"):
             self.get_logger().info(f"{self.state.name}: {left * 100:.1f} cm left, "
@@ -333,7 +344,7 @@ class IbvsNode(Node):
         jac = self.tool_chain.jacobian(self.q, self.ibvs_joints, frame="base")
         q, lo, hi = self.limit_arrays(self.ibvs_joints)
         if self.line_dir[2] < 0:   # slow down over the last 3 cm: a soft arrival above the table
-            speed *= min(1.0, max(0.35, min(left, t[2, 3] - self.g("min_tool_z")) / 0.03))
+            speed *= min(1.0, max(0.35, min(left, t[2, 3] - self.obj("min_z", "min_tool_z")) / 0.03))
         self.jog(self.ibvs_joints, line_velocity(
             jac, t[:3, 3], t[:3, 2], self.line_start, self.line_dir, self.line_z, speed,
             self.ibvs_joints.index("joint2"), self.g("damping"), 1.0, self.g("max_joint_vel"),
@@ -346,6 +357,23 @@ class IbvsNode(Node):
             return None, None, None
         return ([self.q[n] for n in names], [self.limits[n][0] for n in names],
                 [self.limits[n][1] for n in names])
+
+    def obj(self, key: str, param: str) -> float:
+        """Setting of the current object class, else the general parameter."""
+        if key in self.over:
+            return self.g(param)
+        return self.objects.get(self.cls, {}).get(key, self.g(param))
+
+    def closing_angle(self) -> float:
+        """Gripper angle (rad) for the current object. A listed object without a measured `grip`
+        is not squeezed: a wrong angle stalls and burns the small servo."""
+        if "grip" in self.over or self.cls not in self.objects:
+            return self.g("gripper_closed")
+        if "grip" not in self.objects[self.cls]:
+            self.get_logger().warn(f"no grip angle for '{self.cls}' in ibvs.yaml -> gripper stays open. "
+                                   "Measure it with arm_cli, test with GRIP=<deg>")
+            return self.g("gripper_open")
+        return math.radians(self.objects[self.cls]["grip"])
 
     def gripper(self, value: float):
         self.pub_grip.publish(Float64MultiArray(data=[float(value)]))
@@ -437,7 +465,7 @@ class IbvsNode(Node):
 
         elif st == S.REACH:
             if self.follow_line(self.g("reach_speed")):
-                self.gripper(self.g("gripper_closed"))
+                self.gripper(self.closing_angle())
                 self.set_state(S.GRASP)
 
         elif st == S.GRASP:
