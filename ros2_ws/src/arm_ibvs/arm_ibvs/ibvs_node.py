@@ -62,7 +62,8 @@ class IbvsNode(Node):
         d("target_timeout", 0.7)
         d("lost_hold", 2.0)
         d("blind_finish", 0.04)
-        d("limit_margin", 0.08)                # rad: a joint this close to a limit stops pushing into it                # m: target lost this close to pre-grasp -> finish blind                    # s to wait (arm still) for a lost target before searching again
+        d("limit_margin", 0.08)
+        d("goto_max_vel", 0.25)                # rad/s for SEARCH/PLACE pose moves                # rad: a joint this close to a limit stops pushing into it                # m: target lost this close to pre-grasp -> finish blind                    # s to wait (arm still) for a lost target before searching again
         # motions
         d("reach_distance", 0.05)              # blind move along tool z after APPROACH
         d("reach_speed", 0.03)
@@ -240,7 +241,8 @@ class IbvsNode(Node):
         if self.pose_err < self.g("pose_tol"):
             self.stop()
             return True
-        v = np.clip(self.g("pose_kp") * err, -self.g("max_joint_vel"), self.g("max_joint_vel"))
+        vmax = self.g("goto_max_vel")  # slower than IBVS: big pose moves pull the most current
+        v = np.clip(self.g("pose_kp") * err, -vmax, vmax)
         self.jog(self.arm_joints, v)
         return False
 
