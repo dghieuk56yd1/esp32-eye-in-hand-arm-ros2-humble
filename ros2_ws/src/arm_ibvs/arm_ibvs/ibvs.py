@@ -72,29 +72,23 @@ def ibvs_joint_velocity(
     return q_dot, e
 
 
-def line_velocity(jac: np.ndarray, pos: np.ndarray, tool_z: np.ndarray, start: np.ndarray,
-                  direction: np.ndarray, hold_z: np.ndarray, speed: float, pitch_col: int,
-                  damping: float = 0.03, k: float = 1.0, max_vel: float = 0.4,
-                  q=None, lower=None, upper=None, margin: float = 0.04) -> np.ndarray:
-    """Joint velocity that moves the tool along the line start + s * direction while the tool
-    axis keeps pointing along `hold_z`. All vectors and the 6xN `jac` are in the base frame.
-    `pitch_col` is a joint whose axis is normal to the arm plane (shoulder)."""
-    off = pos - start
-    side = off - direction * (off @ direction)               # sideways drift from the line
-    axis = jac[3:, pitch_col] / np.linalg.norm(jac[3:, pitch_col])
-    scale = 0.1                                              # m per rad: weight of the pitch row
-    task = np.vstack([jac[:3], scale * (axis @ jac[3:])[None, :]])
-    want = np.append(speed * direction - k * side, scale * k * (axis @ np.cross(tool_z, hold_z)))
+def ground_axis(cam_t: np.ndarray, x: float, y: float, theta: float, height: float):
+    """Direction (rad, base frame) on the table of an image line through the normalized point (x, y)
+    at image angle `theta` (camera pose `cam_t` in the base frame); None if it is not on the table."""
+    pts = []
+    for s in (-0.05, 0.05):
+        d = cam_t[:3, :3] @ np.array([x + s * np.cos(theta), y + s * np.sin(theta), 1.0])
+        if d[2] > -1e-3:
+            return None
+        pts.append(cam_t[:3, 3] + d * (height - cam_t[2, 3]) / d[2])
+    d = pts[1] - pts[0]
+    return float(np.arctan2(d[1], d[0]))
 
-    def solve(mask):
-        out = np.zeros(jac.shape[1])
-        if mask.any():
-            out[mask] = dls_pinv(task[:, mask], damping) @ want
-        return out
 
-    qd = avoid_limits(solve, jac.shape[1], q, lower, upper, margin)
-    peak = np.max(np.abs(qd))
-    return qd * max_vel / peak if peak > max_vel else qd
+def mean_axis(angles: Sequence[float]) -> Tuple[float, float]:
+    """Mean of directions that are equal modulo pi, and their agreement 0..1."""
+    z = np.mean(np.exp(2j * np.asarray(angles)))
+    return float(np.angle(z) / 2), float(abs(z))
 
 
 def parse_objects(rows: Sequence[str]) -> dict:

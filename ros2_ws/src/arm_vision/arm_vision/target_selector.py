@@ -12,6 +12,7 @@ class Track:
     cy: float
     w: float
     h: float
+    axis: float = float("nan")  # image angle of the long axis (rad), nan = round / unknown
 
 
 def inside_ignored(t: Track, boxes: List[float], min_part: float = 0.7) -> bool:

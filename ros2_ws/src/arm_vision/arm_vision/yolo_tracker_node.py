@@ -7,6 +7,7 @@ Publishes:
 Service:
   ~/reset_lock          std_srvs/Trigger              drop the current target
 """
+import math
 import os
 import time
 
@@ -20,6 +21,7 @@ from sensor_msgs.msg import CompressedImage, Image
 from std_srvs.srv import Trigger
 from vision_msgs.msg import Detection2D, Detection2DArray, ObjectHypothesisWithPose
 
+from arm_vision.shape import long_axis
 from arm_vision.target_selector import TargetSelector, Track, inside_ignored
 
 
@@ -35,6 +37,8 @@ class YoloTrackerNode(Node):
         p("iou", 0.5)
         p("tracker", "bytetrack.yaml")
         p("target_classes", [""])
+        p("axis_model", "")       # "mobile_sam.pt": measure the direction the target lies in
+        p("axis_rate", 5.0)       # Hz
         p("lost_timeout", 1.0)
         p("ignore_boxes", [0.0])   # px areas x1,y1,x2,y2,... showing the robot itself
         p("publish_debug_image", True)
@@ -80,6 +84,19 @@ class YoloTrackerNode(Node):
         self.compressed = topic.endswith("/compressed")
         self.create_subscription(CompressedImage if self.compressed else Image, topic,
                                  self.on_image, qos_profile_sensor_data)
+        # direction of a lying bottle: MobileSAM outlines the object inside the YOLO box
+        self.sam = None
+        self.axis_period = 1.0 / max(gp("axis_rate"), 0.1)
+        self.axis_t = -1e9
+        self.last_axis = math.nan                  # only for the debug image
+        if gp("axis_model"):
+            try:
+                from ultralytics import SAM
+                self.sam = SAM(gp("axis_model"))
+                self.outline(np.zeros((480, 640, 3), np.uint8), [200, 150, 400, 300])   # load now, not mid-grasp
+            except Exception as exc:  # noqa: BLE001 - the arm works without it (no wrist roll)
+                self.sam = None
+                self.get_logger().warn(f"axis model not available, no wrist roll: {exc}")
         self.create_timer(0.005, self.process)
         self.create_service(Trigger, "~/reset_lock", self.on_reset)
         # track id -> wanted class it was first seen as (YOLO may flip bottle <-> vase on one track)
@@ -101,6 +118,23 @@ class YoloTrackerNode(Node):
         res.success = True
         res.message = "target lock cleared"
         return res
+
+    def outline(self, frame, box):
+        """Outline (Nx2 px) of the object inside `box` (x1, y1, x2, y2), empty if none."""
+        r = self.sam.predict(frame, bboxes=[box], imgsz=512, verbose=False,
+                             device=self.get_parameter("device").value)[0]
+        if r.masks is None or not len(r.masks.xy):
+            return []
+        return max(r.masks.xy, key=len)
+
+    def measure_axis(self, frame, target, now):
+        """Set target.axis (stays nan between measurements and for round objects)."""
+        if self.sam is None or now - self.axis_t < self.axis_period:
+            return
+        self.axis_t = now
+        box = [target.cx - target.w / 2, target.cy - target.h / 2,
+               target.cx + target.w / 2, target.cy + target.h / 2]
+        target.axis = self.last_axis = long_axis(self.outline(frame, box))
 
     def on_image(self, msg):
         self.latest = msg
@@ -147,6 +181,8 @@ class YoloTrackerNode(Node):
         now = self.get_clock().now().nanoseconds * 1e-9
         lockable = [t for t in tracks if not self.wanted or t.cls_name in self.wanted]
         target = self.selector.update(lockable, now)
+        if target is not None:
+            self.measure_axis(frame, target, now)
 
         arr = Detection2DArray(header=msg.header)
         for t in tracks:
@@ -174,6 +210,7 @@ class YoloTrackerNode(Node):
         d.id = str(t.track_id)
         d.bbox.center.position.x = float(t.cx)
         d.bbox.center.position.y = float(t.cy)
+        d.bbox.center.theta = float(t.axis)
         d.bbox.size_x = float(t.w)
         d.bbox.size_y = float(t.h)
         hyp = ObjectHypothesisWithPose()
@@ -196,6 +233,11 @@ class YoloTrackerNode(Node):
             cv2.rectangle(frame, p1, p2, color, 2)
             cv2.putText(frame, f"#{t.track_id} {t.cls_name} {t.conf:.2f}", (p1[0], p1[1] - 5),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
+            if locked and self.sam is not None and math.isfinite(self.last_axis):   # direction it lies in
+                r = 0.4 * max(t.w, t.h)
+                dx, dy = r * math.cos(self.last_axis), r * math.sin(self.last_axis)
+                cv2.line(frame, (int(t.cx - dx), int(t.cy - dy)), (int(t.cx + dx), int(t.cy + dy)),
+                         (255, 200, 0), 2)
             if locked:
                 cv2.line(frame, (w // 2, h // 2), (int(t.cx), int(t.cy)), color, 1)
         ok, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])

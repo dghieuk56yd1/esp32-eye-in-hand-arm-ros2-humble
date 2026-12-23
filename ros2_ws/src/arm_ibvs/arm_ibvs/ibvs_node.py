@@ -21,8 +21,9 @@ from std_srvs.srv import Trigger
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from vision_msgs.msg import Detection2D
 
-from arm_ibvs.ibvs import ibvs_joint_velocity, line_velocity, parse_objects
+from arm_ibvs.ibvs import ground_axis, ibvs_joint_velocity, mean_axis, parse_objects
 from arm_ibvs.kinematics import Chain
+from arm_ibvs.planner import jaw_yaw, plan_line, plan_twist, time_path, wrap_half
 
 
 class S(Enum):
@@ -32,6 +33,7 @@ class S(Enum):
     ALIGN = 3
     APPROACH = 4
     REACH = 5
+    TWIST = 11
     GRASP = 6
     LIFT = 7
     PLACE = 8
@@ -74,7 +76,8 @@ class IbvsNode(Node):
         d("jog_scale", 1.0)                    # Servo moves slower than asked: ask for more
         d("goto_timeout", 40.0)                # s to reach the search pose before searching anyway
         d("min_tool_z", 0.020)                 # m: REACH never takes the finger tips lower than this
-        d("line_timeout", 60.0)                # s, safety stop for REACH / LIFT
+        d("use_wrist_roll", True)              # turn the fingers with joint4 to follow a lying bottle
+        d("jog_filter", 0.35)                  # 1 = none, lower = smoother but later IBVS motion
         # motions
         d("reach_distance", 0.05)              # blind move along tool z after APPROACH
         d("reach_speed", 0.03)
@@ -116,8 +119,10 @@ class IbvsNode(Node):
         self.state = S.WAIT
         self.state_t = self.now()
         self.align_count = 0
-        self.line_start = self.line_dir = self.line_z = None
-        self.line_dist = 0.0
+        self.path, self.path_goal = [], None
+        self.axis, self.axis_t = [], -1.0      # directions of the object on the table
+        self.twist_down = self.twist_pose = None
+        self.jog_f = None                      # low-pass filtered IBVS joint velocity
         self.servo_started = False
         self.pose_err = 0.0
         self.qd = {}
@@ -317,39 +322,85 @@ class IbvsNode(Node):
             self.goal = None
             self.send_trajectory([self.q[j] + 0.25 * self.qd.get(j, 0.0) for j in self.arm_joints], 0.5)
 
-    def start_line(self, distance: float, direction=None):
-        """Straight tool move of `distance` m from here (default: along the gripper axis)."""
-        t = self.tool_chain.fk(self.q)
-        self.line_start, self.line_z = t[:3, 3].copy(), t[:3, 2].copy()
-        self.line_dir = self.line_z if direction is None else np.asarray(direction, dtype=float)
-        self.line_dist = distance
+    def start_path(self, path, length: float, speed: float):
+        """Prepare a smooth move along joint path `path` (see planner.py); run it with follow_path()."""
+        self.path = time_path(path, self.arm_joints, length, speed, self.g("goto_max_vel"))
+        self.path_goal = [path[-1][j] for j in self.arm_joints]
+        self.goal = None
 
-    def follow_line(self, speed: float) -> bool:
-        """One control step of the line; True when finished. The distance is measured with the
-        forward kinematics: Servo moves the arm several times slower than commanded, so the old
-        time based REACH stopped far above the object."""
-        t_in = self.now() - self.state_t
-        t = self.tool_chain.fk(self.q)
-        left = self.line_dist - float((t[:3, 3] - self.line_start) @ self.line_dir)
-        low = self.line_dir[2] < 0 and t[2, 3] <= self.obj("min_z", "min_tool_z")
-        timeout = t_in > self.g("line_timeout")
-        if t_in % 1.0 < 1.0 / self.g("rate"):
-            self.get_logger().info(f"{self.state.name}: {left * 100:.1f} cm left, "
-                                   f"finger tips {t[2, 3] * 100:.1f} cm above the table")
-        if left < 0.003 or low or timeout:
-            self.stop()
-            why = "timeout" if timeout else "lowest allowed height" if low else "done"
-            self.get_logger().info(f"{self.state.name} finished ({why}), {left * 100:.1f} cm left")
-            return True
-        jac = self.tool_chain.jacobian(self.q, self.ibvs_joints, frame="base")
-        q, lo, hi = self.limit_arrays(self.ibvs_joints)
-        if self.line_dir[2] < 0:   # slow down over the last 3 cm: a soft arrival above the table
-            speed *= min(1.0, max(0.35, min(left, t[2, 3] - self.obj("min_z", "min_tool_z")) / 0.03))
-        self.jog(self.ibvs_joints, line_velocity(
-            jac, t[:3, 3], t[:3, 2], self.line_start, self.line_dir, self.line_z, speed,
-            self.ibvs_joints.index("joint2"), self.g("damping"), 1.0, self.g("max_joint_vel"),
-            q, lo, hi, 0.04))
-        return False
+    def follow_path(self) -> bool:
+        """Call every step; True when the path is finished."""
+        now = self.now()
+        if self.goal is None:
+            if now - self.last_jog < 0.5:
+                return False                       # Servo's last halt points, see goto_pose
+            if not self.path:
+                return True
+            m = JointTrajectory()
+            m.joint_names = list(self.arm_joints)
+            for t, pos, vel in self.path:
+                p = JointTrajectoryPoint()
+                p.positions, p.velocities = pos, vel
+                p.time_from_start = Duration(seconds=t).to_msg()
+                m.points.append(p)
+            self.pub_traj.publish(m)
+            self.goal, self.goal_end = self.path_goal, now + self.path[-1][0]
+            return False
+        if now < self.goal_end + 0.1:
+            return False
+        self.goal = None
+        z = self.tool_chain.fk(self.q)[2, 3]
+        self.get_logger().info(f"{self.state.name} finished, finger tips {z * 100:.1f} cm above the table")
+        return True
+
+    def tool_pose(self, q):
+        return self.tool_chain.fk(q)
+
+    def add_axis_sample(self):
+        """Collect the direction in which the object lies on the table (from the YOLO mask)."""
+        c = self.target.bbox.center
+        if self.target_t == self.axis_t or not math.isfinite(c.theta):
+            return
+        self.axis_t = self.target_t
+        a = ground_axis(self.cam_chain.fk(self.q), (c.position.x - self.cx) / self.fx,
+                        (c.position.y - self.cy) / self.fy, c.theta, self.obj("height", "object_height"))
+        if a is not None:
+            self.axis = (self.axis + [a])[-15:]
+
+    def start_reach(self, distance: float):
+        """Plan the way down: straight along the gripper, or first turned with joint4 so that the
+        fingers close across an object lying at an angle."""
+        q0 = {j: self.q[j] for j in self.arm_joints}
+        min_z = self.obj("min_z", "min_tool_z")
+        path, done = plan_line(self.tool_chain, q0, self.ibvs_joints, self.tool_pose(q0)[:3, 2],
+                               distance, self.limits, min_z)
+        twist = None
+        if self.g("use_wrist_roll") and len(self.axis) >= 5:
+            axis, agree = mean_axis(self.axis)
+            off = math.degrees(wrap_half(axis - jaw_yaw(self.tool_pose(path[-1]))))
+            if agree < 0.9:
+                self.get_logger().warn("object direction is not clear -> no wrist roll")
+            else:
+                twist = plan_twist(self.tool_chain, path[-1], axis, self.limits)
+                if twist is None:
+                    self.get_logger().info(f"object lies {off:+.0f} deg from the fingers -> no wrist roll")
+                else:
+                    t = self.tool_pose(twist)
+                    got = math.degrees(wrap_half(jaw_yaw(t) - jaw_yaw(self.tool_pose(path[-1]))))
+                    self.get_logger().info(f"object lies {off:+.0f} deg from the fingers -> joint4 "
+                                           f"{math.degrees(twist['joint4']):+.0f} deg turns them {got:+.0f} deg")
+                    if abs(off - got) > 20:
+                        self.get_logger().warn("object lies too much across for this arm: grasp may slip")
+        if twist is None:
+            self.start_path(path, done, self.g("reach_speed"))
+            self.set_state(S.REACH)
+            return
+        # come down along the turned gripper axis, starting ~7 cm above the grasp
+        t = self.tool_pose(twist)
+        up, length = plan_line(self.tool_chain, twist, self.ibvs_joints, -t[:3, 2], 0.07, self.limits)
+        self.twist_down = (up[::-1], length)
+        self.twist_pose = [up[-1][j] for j in self.arm_joints]
+        self.set_state(S.TWIST)
 
     def limit_arrays(self, names):
         """Current positions and URDF limits of `names` (None if a limit is unknown)."""
@@ -422,7 +473,7 @@ class IbvsNode(Node):
                 self.sweep_side = -self.sweep_side
 
         elif st == S.ALIGN and t_in < 0.6:
-            pass                                   # let the arm come to rest first
+            self.jog_f, self.axis = None, []       # let the arm come to rest first
 
         elif st in (S.ALIGN, S.APPROACH):
             if not self.target_fresh():
@@ -435,8 +486,7 @@ class IbvsNode(Node):
                     dist = self.g("reach_distance") + max(left, 0.0)
                     self.get_logger().warn(f"target lost {left * 100:.1f} cm above pre-grasp -> "
                                            f"blind reach {dist * 100:.1f} cm")
-                    self.start_line(dist)
-                    self.set_state(S.REACH)
+                    self.start_reach(dist)
                 elif self.target is None or self.now() - self.target_t > self.g("lost_hold"):
                     # go back up to the search pose first (no sweeping from down near the table)
                     self.get_logger().warn(f"target lost in {st.name} -> back to the search pose")
@@ -449,7 +499,9 @@ class IbvsNode(Node):
             qd, e = ibvs_joint_velocity(s, s_star, jc, self.g("gain"), weights,
                                         self.g("damping"), self.g("max_joint_vel"),
                                         q, lo, hi, self.g("limit_margin"))
-            self.jog(self.ibvs_joints, qd)
+            self.jog_f = qd if self.jog_f is None else self.jog_f + self.g("jog_filter") * (qd - self.jog_f)
+            self.jog(self.ibvs_joints, self.jog_f)
+            self.add_axis_sample()
 
             centred = abs(e[0]) < self.g("align_tol") and abs(e[1]) < self.g("align_tol")
             if t_in % 1.0 < 1.0 / self.g("rate"):
@@ -460,22 +512,28 @@ class IbvsNode(Node):
                 self.set_state(S.APPROACH)
             elif st == S.APPROACH and centred and abs(e[2]) < self.g("depth_tol"):
                 self.stop()
-                self.start_line(self.g("reach_distance"))
+                self.start_reach(self.g("reach_distance"))
+
+        elif st == S.TWIST:
+            if self.goto_pose(self.twist_pose):
+                self.start_path(*self.twist_down, self.g("reach_speed"))
                 self.set_state(S.REACH)
 
         elif st == S.REACH:
-            if self.follow_line(self.g("reach_speed")):
+            if self.follow_path():
                 self.gripper(self.closing_angle())
                 self.set_state(S.GRASP)
 
         elif st == S.GRASP:
             self.stop()
             if t_in > self.g("gripper_wait"):
-                self.start_line(self.g("lift_distance"), [0.0, 0.0, 1.0])
+                q0 = {j: self.q[j] for j in self.arm_joints}
+                self.start_path(*plan_line(self.tool_chain, q0, self.ibvs_joints, [0.0, 0.0, 1.0],
+                                           self.g("lift_distance"), self.limits), self.g("lift_speed"))
                 self.set_state(S.LIFT)
 
         elif st == S.LIFT:
-            if self.follow_line(self.g("lift_speed")):
+            if self.follow_path():
                 self.set_state(S.PLACE)
 
         elif st == S.PLACE:

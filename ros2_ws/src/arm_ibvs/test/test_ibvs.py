@@ -87,24 +87,34 @@ def test_joint_at_limit_is_left_out():
     assert qd[1] < 0
 
 
-def test_line_covers_distance_even_when_the_arm_is_slow():
-    from arm_ibvs.ibvs import line_velocity
-    chain = Chain(URDF, "base_link", "l5")
-    for rate in (1.0, 0.2):              # 0.2: joints move at 20 % of the commanded speed
-        q = {"joint1": 0.0, "joint2": 0.35, "joint3": 0.9, "joint4": 1.2, "joint5": 0.0}
-        t0 = chain.fk(q)
-        start, z0 = t0[:3, 3], t0[:3, 2]
-        for _ in range(3000):
-            t = chain.fk(q)
-            if (t[:3, 3] - start) @ z0 > 0.047:
-                break
-            qd = line_velocity(chain.jacobian(q, NAMES, "base"), t[:3, 3], t[:3, 2],
-                               start, z0, z0, 0.03, pitch_col=1)
-            for n, v in zip(NAMES, qd):
-                q[n] += v * rate / 30.0
-        t = chain.fk(q)
-        assert np.linalg.norm(t[:3, 3] - (start + 0.047 * z0)) < 0.003
-        assert t[:3, 2] @ z0 > np.cos(np.radians(3))
+def test_line_and_timing():
+    from arm_ibvs.planner import plan_line, time_path
+    chain = Chain(URDF.replace("joint4", "jointX").replace("joint5", "joint4").replace("jointX", "joint5"),
+                  "base_link", "l5")
+    q = {"joint1": 0.0, "joint2": 0.35, "joint3": 0.9, "joint4": 0.0, "joint5": 1.2}
+    names = ["joint1", "joint2", "joint3", "joint5"]
+    t0 = chain.fk(q)
+    path, done = plan_line(chain, q, names, t0[:3, 2], 0.05, {})
+    t1 = chain.fk(path[-1])
+    assert abs(done - 0.05) < 1e-9
+    assert np.linalg.norm(t1[:3, 3] - t0[:3, 3] - 0.05 * t0[:3, 2]) < 0.001
+    assert t1[:3, 2] @ t0[:3, 2] > np.cos(np.radians(2))
+    pts = time_path(path, names, done, 0.04, 0.4)
+    assert np.allclose(pts[-1][1], [path[-1][n] for n in names])
+    assert np.allclose(pts[-1][2], 0.0)
+    assert max(abs(v) for p in pts for v in p[2]) <= 0.41
+
+
+def test_image_axis_to_table_direction():
+    from arm_ibvs.ibvs import ground_axis, mean_axis
+    # camera 30 cm up looking straight down, image right = -y of the base, image down = -x
+    cam = np.eye(4)
+    cam[:3, :3] = np.array([[0, -1, 0], [-1, 0, 0], [0, 0, -1]], dtype=float)
+    cam[:3, 3] = [0.25, 0, 0.3]
+    assert abs(abs(ground_axis(cam, 0, 0, 0.0, 0.0)) - np.pi / 2) < 1e-6      # horizontal in the image
+    assert abs(np.sin(ground_axis(cam, 0, 0, np.pi / 2, 0.0))) < 1e-6         # vertical = radial
+    a, agree = mean_axis([np.pi / 2 - 0.1, -np.pi / 2 + 0.1])                 # same line, two signs
+    assert abs(abs(a) - np.pi / 2) < 1e-6 and agree > 0.95
 
 
 def test_object_table():

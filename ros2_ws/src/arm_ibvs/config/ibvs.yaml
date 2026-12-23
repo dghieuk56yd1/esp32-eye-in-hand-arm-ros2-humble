@@ -30,11 +30,13 @@ ibvs_node:
     blind_finish: 0.04             # lost within 4 cm of pre-grasp depth -> finish with the blind reach
 
     reach_distance: 0.11           # blind move straight down the gripper axis: pre-grasp -> grasp (11 cm)
-    reach_speed: 0.03
+    reach_speed: 0.04              # m/s peak on the way down (smooth start and stop)
+    use_wrist_roll: true           # joint4 turns the fingers up to ~25 deg to follow a lying bottle; WRIST=0 = off
+    jog_filter: 0.35               # 1 = none, lower = smoother but later IBVS motion
     min_tool_z: 0.020              # m: REACH never takes the finger tips lower than this (kinematic height).
                                    # The real shoulder sags: 2 deg = 8 mm lower. Try: MIN_Z=0.025 ./scripts/ibvs.sh
     lift_distance: 0.08
-    lift_speed: 0.05
+    lift_speed: 0.08               # m/s peak
     goto_max_vel: 0.5              # rad/s peak, search/place moves (smooth start and stop)
     goto_max_acc: 0.8              # rad/s^2 peak, lower = softer
     pose_tol: 0.03
