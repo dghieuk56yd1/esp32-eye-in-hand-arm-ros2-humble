@@ -245,6 +245,7 @@ void ArmSerialHardware::handle_line(const char * line, const rclcpp::Time & time
       hw_state_pos_[i] = vals[i];
     }
     got_state_ = true;
+    last_state_s_ = time.seconds();
   } else if (line[0] == 'R' && n == 1 && rt_range_pub_) {
     if (rt_range_pub_->trylock()) {
       auto & m = rt_range_pub_->msg_;
@@ -267,6 +268,12 @@ hardware_interface::return_type ArmSerialHardware::read(
       rx_len_ = 0;  // line too long / garbage: drop it
     }
     const ssize_t n = ::read(fd_, rx_buf_.data() + rx_len_, rx_buf_.size() - 1 - rx_len_);
+    if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+      RCLCPP_ERROR_THROTTLE(LOGGER, *log_clock_, 2000,
+        "Serial read failed on %s: %s (USB cable unplugged / loose?) -> restart robot_real.sh",
+        port_.c_str(), std::strerror(errno));
+      break;
+    }
     if (n <= 0) {
       break;
     }
@@ -285,6 +292,12 @@ hardware_interface::return_type ArmSerialHardware::read(
   if (start > 0) {  // keep the incomplete tail
     std::memmove(rx_buf_.data(), rx_buf_.data() + start, rx_len_ - start);
     rx_len_ -= start;
+  }
+
+  if (got_state_ && time.seconds() - last_state_s_ > 1.0) {
+    RCLCPP_ERROR_THROTTLE(LOGGER, *log_clock_, 2000,
+      "No data from the ESP32 for %.1f s: USB loose, ESP32 reset, or another program "
+      "(arm_cli) has the port. The arm does not follow commands.", time.seconds() - last_state_s_);
   }
 
   const double dt = period.seconds();
