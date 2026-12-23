@@ -15,13 +15,13 @@
     <joint name="joint5" value="0"/>
   </group_state>
   <!-- keep J3/J5 >= 0.05 rad inside their limits, or MoveIt Servo halts (joint_limit_margin);
-       same camera view as the teleop pose (2026-12-23) with J3 further from its limit (Servo halted) -->
+       camera 24 cm above the table, tilted 22 deg, sees x = 20-36 cm, y = +-10 cm (needs the re-mounted J3 horn) -->
   <group_state name="search" group="arm">
     <joint name="joint1" value="0"/>
-    <joint name="joint2" value="-0.11"/>
-    <joint name="joint3" value="1.075"/>
+    <joint name="joint2" value="0"/>
+    <joint name="joint3" value="1.3"/>
     <joint name="joint4" value="0"/>
-    <joint name="joint5" value="1.46"/>
+    <joint name="joint5" value="1.45"/>
   </group_state>
   <!-- recorded on the real arm with arm_teleop (2026-12-21) -->
   <group_state name="place" group="arm">
