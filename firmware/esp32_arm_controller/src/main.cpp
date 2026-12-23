@@ -19,6 +19,7 @@
 #include <Preferences.h>
 #include <esp_system.h>
 #include "config.h"
+#include "motion.h"
 
 static Servo servos[NUM_JOINTS];
 static Preferences prefs;
@@ -26,6 +27,18 @@ static float saved_deg[NUM_JOINTS];
 
 static float target_deg[NUM_JOINTS];
 static float current_deg[NUM_JOINTS];
+static float vel_dps[NUM_JOINTS];  // current speed of each joint (acceleration limit)
+
+// The base carries the whole stretched arm: slower than config.h allows, or it whips and swings.
+constexpr float BASE_MAX_DPS = 45.0f;
+constexpr float BASE_ACC_DPS2 = 90.0f;
+constexpr float JOINT_ACC_DPS2 = 240.0f;
+
+// Live pose in RTC memory: usually survives a reset (not a power loss). Flash only holds the last
+// SETTLED pose, so a reset in the middle of a move used to throw the arm back to where it started.
+struct RtcPose { uint32_t magic; float deg[NUM_JOINTS]; uint32_t sum; };
+RTC_NOINIT_ATTR static RtcPose rtc_pose;
+constexpr uint32_t RTC_MAGIC = 0xA53C0FF1;
 static uint32_t last_cmd_ms = 0;
 static bool cmd_seen = false;     // watchdog armed after the first J
 static bool holding = false;      // set by H (ros2_control on_deactivate)
@@ -60,7 +73,7 @@ static void detach_all() {
 }
 
 static void freeze_targets() {
-  for (int i = 0; i < NUM_JOINTS; ++i) target_deg[i] = current_deg[i];
+  for (int i = 0; i < NUM_JOINTS; ++i) { target_deg[i] = current_deg[i]; vel_dps[i] = 0; }
 }
 
 static void write_servo(int i, float deg) {
@@ -106,7 +119,20 @@ static void ultrasonic_update() {
   Serial.printf("R,%.3f\n", median3(range_hist[0], range_hist[1], range_hist[2]));
 }
 
-// ---------------- boot pose in flash ----------------
+// ---------------- boot pose (RTC memory, then flash) ----------------
+static uint32_t rtc_sum(const RtcPose &p) {
+  uint32_t w[NUM_JOINTS], sum = p.magic;
+  memcpy(w, p.deg, sizeof(w));
+  for (int i = 0; i < NUM_JOINTS; ++i) sum = sum * 31u + w[i];
+  return sum;
+}
+
+static void rtc_store() {
+  rtc_pose.magic = RTC_MAGIC;
+  memcpy(rtc_pose.deg, current_deg, sizeof(rtc_pose.deg));
+  rtc_pose.sum = rtc_sum(rtc_pose);
+}
+
 static void save_pose(bool force) {
   float diff = 0;
   for (int i = 0; i < NUM_JOINTS; ++i) diff = max(diff, fabsf(current_deg[i] - saved_deg[i]));
@@ -182,10 +208,11 @@ static void servo_update() {
 
   if (!attached) return;
   for (int i = 0; i < NUM_JOINTS; ++i) {
-    const float step = SERVOS[i].max_speed_dps * dt;
-    current_deg[i] += clampf(target_deg[i] - current_deg[i], -step, step);
+    const float vmax = i == 0 ? min(SERVOS[i].max_speed_dps, BASE_MAX_DPS) : SERVOS[i].max_speed_dps;
+    smooth_step(target_deg[i], vmax, i == 0 ? BASE_ACC_DPS2 : JOINT_ACC_DPS2, dt, current_deg[i], vel_dps[i]);
     write_servo(i, current_deg[i]);
   }
+  rtc_store();
 }
 
 static void state_update() {
@@ -209,7 +236,12 @@ void setup() {
   // start from the pose saved before the reset (the servos did not move), else the zero pose
   prefs.begin("arm", false);
   float boot[NUM_JOINTS];
-  const bool have = prefs.getBytes("pose", boot, sizeof(boot)) == sizeof(boot);
+  bool have = prefs.getBytes("pose", boot, sizeof(boot)) == sizeof(boot);
+  if (esp_reset_reason() != ESP_RST_POWERON && rtc_pose.magic == RTC_MAGIC &&
+      rtc_pose.sum == rtc_sum(rtc_pose)) {
+    memcpy(boot, rtc_pose.deg, sizeof(boot));  // where the arm really was at the reset
+    have = true;
+  }
   for (int i = 0; i < NUM_JOINTS; ++i) {
     const float zero = rad_to_servo_deg(i, 0.0f);
     float d = (have && !isnan(boot[i])) ? clampf(boot[i], SERVOS[i].min_deg, SERVOS[i].max_deg) : zero;
