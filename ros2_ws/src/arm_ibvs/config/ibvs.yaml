@@ -26,6 +26,7 @@ ibvs_node:
 
     reach_distance: 0.11           # blind move straight down the gripper axis: pre-grasp -> grasp (11 cm)
     reach_speed: 0.03
+    min_tool_z: 0.008              # m: REACH never takes the finger tips lower than this
     lift_distance: 0.08
     lift_speed: 0.05
     pose_kp: 1.5
@@ -34,7 +35,7 @@ ibvs_node:
     search_pose: [0.0, -0.11, 1.075, 0.0, 1.46]   # [J1..J5]; same view as the teleop pose, J3 clear of its limit
     place_pose: [-1.339, 0.639, 0.827, 0.0, 1.346]   # recorded with arm_teleop 2026-12-21
     sweep_amplitude: 0.8           # rad, base sweep while searching
-    sweep_speed: 0.3
+    sweep_speed: 0.1               # rad/s phase; the real base only follows slowly (Servo lag)
     gripper_open: 0.0
     gripper_closed: 1.0
     gripper_wait: 1.0

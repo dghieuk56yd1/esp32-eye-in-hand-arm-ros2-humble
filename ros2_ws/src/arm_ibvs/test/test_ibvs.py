@@ -85,3 +85,23 @@ def test_joint_at_limit_is_left_out():
     # moving away from the limit is allowed
     qd = avoid_limits(lambda m: np.where(m, -0.3, 0.0), 3, [0, 1.19, 0], [-1] * 3, [1.22] * 3)
     assert qd[1] < 0
+
+
+def test_line_covers_distance_even_when_the_arm_is_slow():
+    from arm_ibvs.ibvs import line_velocity
+    chain = Chain(URDF, "base_link", "l5")
+    for rate in (1.0, 0.2):              # 0.2: joints move at 20 % of the commanded speed
+        q = {"joint1": 0.0, "joint2": 0.35, "joint3": 0.9, "joint4": 1.2, "joint5": 0.0}
+        t0 = chain.fk(q)
+        start, z0 = t0[:3, 3], t0[:3, 2]
+        for _ in range(3000):
+            t = chain.fk(q)
+            if (t[:3, 3] - start) @ z0 > 0.047:
+                break
+            qd = line_velocity(chain.jacobian(q, NAMES, "base"), t[:3, 3], t[:3, 2],
+                               start, z0, z0, 0.03, pitch_col=1)
+            for n, v in zip(NAMES, qd):
+                q[n] += v * rate / 30.0
+        t = chain.fk(q)
+        assert np.linalg.norm(t[:3, 3] - (start + 0.047 * z0)) < 0.003
+        assert t[:3, 2] @ z0 > np.cos(np.radians(3))

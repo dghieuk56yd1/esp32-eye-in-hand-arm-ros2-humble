@@ -17,8 +17,8 @@ from std_msgs.msg import Float64MultiArray, String
 from std_srvs.srv import Trigger
 from vision_msgs.msg import Detection2D
 
-from arm_ibvs.ibvs import avoid_limits, ibvs_joint_velocity
-from arm_ibvs.kinematics import Chain, dls_pinv
+from arm_ibvs.ibvs import ibvs_joint_velocity, line_velocity
+from arm_ibvs.kinematics import Chain
 
 
 class S(Enum):
@@ -63,7 +63,10 @@ class IbvsNode(Node):
         d("lost_hold", 2.0)
         d("blind_finish", 0.04)
         d("limit_margin", 0.08)
-        d("goto_max_vel", 0.25)                # rad/s for SEARCH/PLACE pose moves                # rad: a joint this close to a limit stops pushing into it                # m: target lost this close to pre-grasp -> finish blind                    # s to wait (arm still) for a lost target before searching again
+        d("goto_max_vel", 0.25)                # rad/s for SEARCH/PLACE pose moves
+        d("goto_timeout", 40.0)                # s to reach the search pose before searching anyway
+        d("min_tool_z", 0.008)                 # m: REACH never takes the finger tips lower than this
+        d("line_timeout", 60.0)                # s, safety stop for REACH / LIFT
         # motions
         d("reach_distance", 0.05)              # blind move along tool z after APPROACH
         d("reach_speed", 0.03)
@@ -100,7 +103,8 @@ class IbvsNode(Node):
         self.state = S.WAIT
         self.state_t = self.now()
         self.align_count = 0
-        self.motion_end = 0.0
+        self.line_start = self.line_dir = self.line_z = None
+        self.line_dist = 0.0
         self.servo_started = False
         self.pose_err = 0.0
         self.limits = {}
@@ -246,20 +250,37 @@ class IbvsNode(Node):
         self.jog(self.arm_joints, v)
         return False
 
-    def move_linear(self, v_lin, frame: str):
-        """Translate the tool with velocity v_lin (3,) in 'tool' or 'base' frame."""
-        jac = self.tool_chain.jacobian(self.q, self.ibvs_joints, frame="tip" if frame == "tool" else "base")
+    def start_line(self, distance: float, direction=None):
+        """Straight tool move of `distance` m from here (default: along the gripper axis)."""
+        t = self.tool_chain.fk(self.q)
+        self.line_start, self.line_z = t[:3, 3].copy(), t[:3, 2].copy()
+        self.line_dir = self.line_z if direction is None else np.asarray(direction, dtype=float)
+        self.line_dist = distance
 
-        def solve(mask):
-            out = np.zeros(len(self.ibvs_joints))
-            if mask.any():
-                out[mask] = dls_pinv(jac[:3][:, mask], self.g("damping")) @ np.asarray(v_lin)
-            return out
-
+    def follow_line(self, speed: float) -> bool:
+        """One control step of the line; True when finished. The distance is measured with the
+        forward kinematics: Servo moves the arm several times slower than commanded, so the old
+        time based REACH stopped far above the object."""
+        t_in = self.now() - self.state_t
+        t = self.tool_chain.fk(self.q)
+        left = self.line_dist - float((t[:3, 3] - self.line_start) @ self.line_dir)
+        low = self.line_dir[2] < 0 and t[2, 3] <= self.g("min_tool_z")
+        timeout = t_in > self.g("line_timeout")
+        if t_in % 1.0 < 1.0 / self.g("rate"):
+            self.get_logger().info(f"{self.state.name}: {left * 100:.1f} cm left, "
+                                   f"finger tips {t[2, 3] * 100:.1f} cm above the table")
+        if left < 0.003 or low or timeout:
+            self.stop()
+            why = "timeout" if timeout else "lowest allowed height" if low else "done"
+            self.get_logger().info(f"{self.state.name} finished ({why}), {left * 100:.1f} cm left")
+            return True
+        jac = self.tool_chain.jacobian(self.q, self.ibvs_joints, frame="base")
         q, lo, hi = self.limit_arrays(self.ibvs_joints)
-        qd = avoid_limits(solve, len(self.ibvs_joints), q, lo, hi, self.g("limit_margin"))
-        qd = np.clip(qd, -self.g("max_joint_vel"), self.g("max_joint_vel"))
-        self.jog(self.ibvs_joints, qd)
+        self.jog(self.ibvs_joints, line_velocity(
+            jac, t[:3, 3], t[:3, 2], self.line_start, self.line_dir, self.line_z, speed,
+            self.ibvs_joints.index("joint2"), self.g("damping"), 1.0, self.g("max_joint_vel"),
+            q, lo, hi, 0.04))
+        return False
 
     def limit_arrays(self, names):
         """Current positions and URDF limits of `names` (None if a limit is unknown)."""
@@ -297,10 +318,10 @@ class IbvsNode(Node):
                                        f"target {'seen' if self.target_fresh() else 'not seen'}")
             # close enough and the object is already in view: start aligning; a joint that
             # cannot quite reach the pose (servo deadband, Servo halt) no longer blocks here
-            if self.target_fresh() and (reached or self.pose_err < 0.15 or t_in > 8.0):
+            if self.target_fresh() and (reached or self.pose_err < 0.15):
                 self.stop()
                 self.set_state(S.ALIGN)
-            elif reached or t_in > 8.0:
+            elif reached or t_in > self.g("goto_timeout"):
                 self.stop()
                 self.set_state(S.SEARCH_SWEEP)
 
@@ -325,7 +346,7 @@ class IbvsNode(Node):
                     dist = self.g("reach_distance") + max(left, 0.0)
                     self.get_logger().warn(f"target lost {left * 100:.1f} cm above pre-grasp -> "
                                            f"blind reach {dist * 100:.1f} cm")
-                    self.motion_end = self.now() + dist / self.g("reach_speed")
+                    self.start_line(dist)
                     self.set_state(S.REACH)
                 elif self.target is None or self.now() - self.target_t > self.g("lost_hold"):
                     # go back up to the search pose first (no sweeping from down near the table)
@@ -350,27 +371,22 @@ class IbvsNode(Node):
                 self.set_state(S.APPROACH)
             elif st == S.APPROACH and centred and abs(e[2]) < self.g("depth_tol"):
                 self.stop()
-                self.motion_end = self.now() + self.g("reach_distance") / self.g("reach_speed")
+                self.start_line(self.g("reach_distance"))
                 self.set_state(S.REACH)
 
         elif st == S.REACH:
-            if self.now() < self.motion_end:
-                self.move_linear([0.0, 0.0, self.g("reach_speed")], "tool")
-            else:
-                self.stop()
+            if self.follow_line(self.g("reach_speed")):
                 self.gripper(self.g("gripper_closed"))
                 self.set_state(S.GRASP)
 
         elif st == S.GRASP:
             self.stop()
             if t_in > self.g("gripper_wait"):
-                self.motion_end = self.now() + self.g("lift_distance") / self.g("lift_speed")
+                self.start_line(self.g("lift_distance"), [0.0, 0.0, 1.0])
                 self.set_state(S.LIFT)
 
         elif st == S.LIFT:
-            if self.now() < self.motion_end:
-                self.move_linear([0.0, 0.0, self.g("lift_speed")], "base")
-            else:
+            if self.follow_line(self.g("lift_speed")):
                 self.set_state(S.PLACE)
 
         elif st == S.PLACE:
