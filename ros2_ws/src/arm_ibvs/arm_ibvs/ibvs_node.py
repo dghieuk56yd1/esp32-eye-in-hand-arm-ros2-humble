@@ -57,7 +57,8 @@ class IbvsNode(Node):
         d("object_width_m", 0.06)              # fallback depth from bbox width when range invalid
         d("range_max_age", 0.3)
         d("target_timeout", 0.7)
-        d("lost_hold", 2.0)                    # s to wait (arm still) for a lost target before searching again
+        d("lost_hold", 2.0)
+        d("blind_finish", 0.04)                # m: target lost this close to pre-grasp -> finish blind                    # s to wait (arm still) for a lost target before searching again
         # motions
         d("reach_distance", 0.05)              # blind move along tool z after APPROACH
         d("reach_speed", 0.03)
@@ -179,6 +180,12 @@ class IbvsNode(Node):
         w = max(self.target.bbox.size_x, 1.0)
         return self.fx * self.g("object_width_m") / w
 
+    def depth_left(self):
+        """Sonar distance still to go down to the pre-grasp depth, or None without a fresh reading."""
+        if self.now() - self.range_t > 1.0:
+            return None
+        return self.range - self.g("grasp_depth")
+
     def features(self):
         t = self.target.bbox.center.position
         off = self.g("target_offset_px")
@@ -268,9 +275,18 @@ class IbvsNode(Node):
                 # YOLO drops the object for a moment (edge of the image, blur): hold still and
                 # wait; go back to searching only if it stays lost
                 self.stop()
-                if self.target is None or self.now() - self.target_t > self.g("lost_hold"):
-                    self.get_logger().warn(f"target lost in {st.name} -> searching again")
-                    self.set_state(S.SEARCH_SWEEP)
+                left = self.depth_left()
+                if st == S.APPROACH and left is not None and left < self.g("blind_finish"):
+                    # close above the object, it slipped out of the image: finish blind
+                    dist = self.g("reach_distance") + max(left, 0.0)
+                    self.get_logger().warn(f"target lost {left * 100:.1f} cm above pre-grasp -> "
+                                           f"blind reach {dist * 100:.1f} cm")
+                    self.motion_end = self.now() + dist / self.g("reach_speed")
+                    self.set_state(S.REACH)
+                elif self.target is None or self.now() - self.target_t > self.g("lost_hold"):
+                    # go back up to the search pose first (no sweeping from down near the table)
+                    self.get_logger().warn(f"target lost in {st.name} -> back to the search pose")
+                    self.set_state(S.SEARCH_GOTO)
                 return
             s, s_star = self.features()
             weights = (1.0, 1.0, 0.0) if st == S.ALIGN else (1.0, 1.0, 1.0)
