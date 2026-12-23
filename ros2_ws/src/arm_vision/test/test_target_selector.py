@@ -70,3 +70,12 @@ def test_after_timeout_prefers_new_id():
     d = Track(4, "bottle", 0.4, 40, 440, 60, 120)
     assert s.update([b, c, d], 0.5) is None            # two new far candidates: wait
     assert s.update([b, c, d], 1.6).track_id in (3, 4)  # not the bottle seen alongside
+
+
+def test_own_gripper_is_ignored_but_not_the_bottle():
+    from arm_vision.target_selector import inside_ignored
+    boxes = [0.0, 380.0, 190.0, 480.0, 595.0, 435.0, 640.0, 480.0]
+    assert inside_ignored(Track(67, "cup", 0.35, 87, 437, 173, 87), boxes)       # finger, from the log
+    assert not inside_ignored(Track(1, "bottle", 0.6, 405, 335, 190, 290), boxes)  # bottle at pre-grasp
+    assert not inside_ignored(Track(2, "bottle", 0.6, 150, 360, 120, 230), boxes)  # partly over a finger
+    assert not inside_ignored(Track(3, "bottle", 0.6, 20, 20, 30, 30), [0.0])      # disabled

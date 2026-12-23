@@ -14,6 +14,19 @@ class Track:
     h: float
 
 
+def inside_ignored(t: Track, boxes: List[float], min_part: float = 0.7) -> bool:
+    """True if at least `min_part` of the box of `t` lies in one of the image areas `boxes`
+    ([x1, y1, x2, y2, x1, ...] px), e.g. where the camera always sees the robot's own fingers."""
+    area = max(t.w * t.h, 1e-6)
+    for i in range(0, len(boxes) - 3, 4):
+        x1, y1, x2, y2 = boxes[i:i + 4]
+        w = min(t.cx + t.w / 2, x2) - max(t.cx - t.w / 2, x1)
+        h = min(t.cy + t.h / 2, y2) - max(t.cy - t.h / 2, y1)
+        if w > 0 and h > 0 and w * h / area >= min_part:
+            return True
+    return False
+
+
 class TargetSelector:
     """Keep following one ByteTrack ID.
 

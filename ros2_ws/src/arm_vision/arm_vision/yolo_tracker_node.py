@@ -20,7 +20,7 @@ from sensor_msgs.msg import CompressedImage, Image
 from std_srvs.srv import Trigger
 from vision_msgs.msg import Detection2D, Detection2DArray, ObjectHypothesisWithPose
 
-from arm_vision.target_selector import TargetSelector, Track
+from arm_vision.target_selector import TargetSelector, Track, inside_ignored
 
 
 class YoloTrackerNode(Node):
@@ -36,6 +36,7 @@ class YoloTrackerNode(Node):
         p("tracker", "bytetrack.yaml")
         p("target_classes", [""])
         p("lost_timeout", 1.0)
+        p("ignore_boxes", [0.0])   # px areas x1,y1,x2,y2,... showing the robot itself
         p("publish_debug_image", True)
         p("draw_all", False)   # debug image: also draw classes the arm will not grasp (grey)
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
@@ -63,6 +64,7 @@ class YoloTrackerNode(Node):
         self.bridge = CvBridge()
         self.selector = None
         self.lost_timeout = gp("lost_timeout")
+        self.ignore = [float(v) for v in gp("ignore_boxes")]
         self.debug = gp("publish_debug_image")
         self.draw_all = gp("draw_all")
 
@@ -135,7 +137,9 @@ class YoloTrackerNode(Node):
                         self.track_cls.setdefault(tid, name)
                     elif tid in self.track_cls:
                         name = self.track_cls[tid]  # same track, class flicker: keep it lockable
-                tracks.append(Track(tid, name, c, *xywh))
+                track = Track(tid, name, c, *xywh)
+                if not inside_ignored(track, self.ignore):
+                    tracks.append(track)
             if len(self.track_cls) > 500:
                 live = {t.track_id for t in tracks}
                 self.track_cls = {k: v for k, v in self.track_cls.items() if k in live}
