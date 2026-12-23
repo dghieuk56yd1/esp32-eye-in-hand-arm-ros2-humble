@@ -60,6 +60,8 @@ private:
   std::vector<double> hw_cmd_pos_;
   std::vector<double> hw_state_pos_;
   std::vector<double> hw_state_vel_;
+  std::vector<double> esp_pos_;  // positions reported by the ESP32
+  bool active_{false};
   std::vector<double> prev_state_pos_;
   bool got_state_{false};
   double last_state_s_{0.0};  // time of the last "S" line (seconds), to detect a dead link

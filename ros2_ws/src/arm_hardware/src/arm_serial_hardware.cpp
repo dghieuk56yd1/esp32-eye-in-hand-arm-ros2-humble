@@ -61,6 +61,7 @@ hardware_interface::CallbackReturn ArmSerialHardware::on_init(
   hw_cmd_pos_.assign(n, 0.0);
   hw_state_pos_.assign(n, 0.0);
   hw_state_vel_.assign(n, 0.0);
+  esp_pos_.assign(n, 0.0);
   prev_state_pos_.assign(n, 0.0);
 
   for (size_t i = 0; i < n; ++i) {
@@ -177,13 +178,18 @@ hardware_interface::CallbackReturn ArmSerialHardware::on_activate(const rclcpp_l
   if (!got_state_) {
     RCLCPP_WARN(LOGGER, "No state from ESP32 yet, starting from initial values");
   }
+  if (got_state_) {
+    hw_state_pos_ = esp_pos_;
+  }
   hw_cmd_pos_ = hw_state_pos_;
   prev_state_pos_ = hw_state_pos_;
+  active_ = true;
   return CallbackReturn::SUCCESS;
 }
 
 hardware_interface::CallbackReturn ArmSerialHardware::on_deactivate(const rclcpp_lifecycle::State &)
 {
+  active_ = false;
   // Freeze the arm where it is. We deliberately do NOT cut PWM ("D"): limp MG996R joints
   // would let the arm fall under gravity.
   if (!send_raw("H\n", 2)) {
@@ -242,7 +248,7 @@ void ArmSerialHardware::handle_line(const char * line, const rclcpp::Time & time
 
   if (line[0] == 'S' && n == hw_state_pos_.size()) {
     for (size_t i = 0; i < n; ++i) {
-      hw_state_pos_[i] = vals[i];
+      esp_pos_[i] = vals[i];
     }
     got_state_ = true;
     last_state_s_ = time.seconds();
@@ -304,6 +310,19 @@ hardware_interface::return_type ArmSerialHardware::read(
     RCLCPP_ERROR_THROTTLE(LOGGER, *log_clock_, 2000,
       "No data from the ESP32 for %.1f s: USB loose, ESP32 reset, or another program "
       "(arm_cli) has the port. The arm does not follow commands.", time.seconds() - last_state_s_);
+  }
+
+  // Hobby servos give no feedback: the ESP32 only echoes the commands ~0.1 s late. MoveIt Servo adds
+  // its step to the reported position, so that delay made the arm 5x slower than commanded.
+  // While active, report the command itself; before activation, what the ESP32 says.
+  for (size_t i = 0; i < hw_state_pos_.size(); ++i) {
+    if (!active_) {
+      if (got_state_) {
+        hw_state_pos_[i] = esp_pos_[i];
+      }
+    } else if (std::isfinite(hw_cmd_pos_[i])) {
+      hw_state_pos_[i] = hw_cmd_pos_[i];
+    }
   }
 
   const double dt = period.seconds();

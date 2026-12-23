@@ -4,17 +4,21 @@ SEARCH -> ALIGN (centre target) -> APPROACH (IBVS incl. depth) -> REACH (blind m
 tool z) -> GRASP -> LIFT -> PLACE -> RELEASE -> SEARCH
 """
 import math
+import time
 import xml.etree.ElementTree as ET
 from enum import Enum
 
 import numpy as np
 import rclpy
 from control_msgs.msg import JointJog
+from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import CameraInfo, JointState, Range
 from std_msgs.msg import Float64MultiArray, String
 from std_srvs.srv import Trigger
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from vision_msgs.msg import Detection2D
 
 from arm_ibvs.ibvs import ibvs_joint_velocity, line_velocity
@@ -65,7 +69,9 @@ class IbvsNode(Node):
         d("lost_hold", 2.0)
         d("blind_finish", 0.04)
         d("limit_margin", 0.08)
-        d("goto_max_vel", 0.25)                # rad/s for SEARCH/PLACE pose moves
+        d("goto_max_vel", 0.5)                 # rad/s peak, search / place moves
+        d("goto_max_acc", 0.8)                 # rad/s^2 peak, search / place moves
+        d("jog_scale", 1.0)                    # Servo moves slower than asked: ask for more
         d("goto_timeout", 40.0)                # s to reach the search pose before searching anyway
         d("min_tool_z", 0.020)                 # m: REACH never takes the finger tips lower than this
         d("line_timeout", 60.0)                # s, safety stop for REACH / LIFT
@@ -74,7 +80,6 @@ class IbvsNode(Node):
         d("reach_speed", 0.03)
         d("lift_distance", 0.08)
         d("lift_speed", 0.05)
-        d("pose_kp", 1.5)
         d("pose_tol", 0.03)
         d("search_pose", [0.0, 0.0, 1.38, 0.0, 1.45])
         d("place_pose", [-1.339, 0.639, 0.827, 0.0, 1.346])
@@ -84,6 +89,7 @@ class IbvsNode(Node):
         d("gripper_closed", 1.0)
         d("gripper_wait", 1.0)
         # topics
+        d("trajectory_topic", "/arm_controller/joint_trajectory")
         d("jog_topic", "/servo_node/delta_joint_cmds")
         d("gripper_topic", "/gripper_controller/commands")
         d("start_servo_service", "/servo_node/start_servo")
@@ -109,6 +115,11 @@ class IbvsNode(Node):
         self.line_dist = 0.0
         self.servo_started = False
         self.pose_err = 0.0
+        self.qd = {}
+        self.goal, self.goal_end = None, 0.0   # running trajectory
+        self.last_jog = -1e9
+        self.jogging = False
+        self.sweep_side = 1.0
         self.limits = {}
         self.range_hist = []
         self.enabled = bool(g("auto_start"))
@@ -122,6 +133,7 @@ class IbvsNode(Node):
         self.create_subscription(Range, "/ultrasonic/range", self.on_range, qos_profile_sensor_data)
 
         self.pub_jog = self.create_publisher(JointJog, g("jog_topic"), 10)
+        self.pub_traj = self.create_publisher(JointTrajectory, g("trajectory_topic"), 10)
         self.pub_grip = self.create_publisher(Float64MultiArray, g("gripper_topic"), 10)
         self.pub_state = self.create_publisher(String, "/ibvs/state", 10)
         self.servo_cli = self.create_client(Trigger, g("start_servo_service"))
@@ -150,6 +162,8 @@ class IbvsNode(Node):
     def on_js(self, msg: JointState):
         for n, p in zip(msg.name, msg.position):
             self.q[n] = p
+        for n, v in zip(msg.name, msg.velocity):
+            self.qd[n] = v
 
     def on_info(self, msg: CameraInfo):
         if msg.k[0] > 0:
@@ -173,6 +187,7 @@ class IbvsNode(Node):
 
     def srv_stop(self, _req, res):
         self.enabled = False
+        self.hold()
         self.set_state(S.IDLE)
         res.success = True
         return res
@@ -233,27 +248,63 @@ class IbvsNode(Node):
         return np.array([x, y, self.depth()]), np.array([x_star, y_star, self.g("grasp_depth")])
 
     def jog(self, names, vels):
+        if not self.jogging and not any(abs(v) > 1e-6 for v in vels):
+            return                                 # see stop(): no zero jogs to an idle Servo
         m = JointJog()
         m.header.stamp = self.get_clock().now().to_msg()
         m.header.frame_id = self.g("base_frame")
         m.joint_names = list(names)
-        m.velocities = [float(v) for v in vels]
+        m.velocities = [float(v) * self.g("jog_scale") for v in vels]
+        self.last_jog = self.now()
+        self.jogging = any(abs(v) > 1e-6 for v in vels)
         self.pub_jog.publish(m)
 
     def stop(self):
-        self.jog(self.arm_joints, [0.0] * len(self.arm_joints))
+        """Stop a jog that is still running. Never send zero jogs to an idle Servo: it answers with
+        the position of its LAST jog, which after a trajectory threw the base back at full speed."""
+        if self.jogging and self.now() - self.last_jog < 0.15:
+            self.jog(self.arm_joints, [0.0] * len(self.arm_joints))
+        self.jogging = False
 
-    def goto_pose(self, pose) -> bool:
-        """P-control toward a joint pose through Servo; returns True when reached."""
+    def send_trajectory(self, pose, duration: float):
+        """One smooth move (starts and ends at rest) executed by the trajectory controller."""
+        m = JointTrajectory()
+        m.joint_names = list(self.arm_joints)
+        p = JointTrajectoryPoint()
+        p.positions = [float(v) for v in pose]
+        p.velocities = [0.0] * len(self.arm_joints)
+        p.time_from_start = Duration(seconds=duration).to_msg()
+        m.points = [p]
+        self.pub_traj.publish(m)
+
+    def goto_pose(self, pose, vmax=None) -> bool:
+        """Move to a joint pose with one trajectory (Servo would be slow and jerky for this);
+        call it every step, returns True when reached."""
+        now = self.now()
         err = np.array(pose) - np.array([self.q[j] for j in self.arm_joints])
         self.pose_err = float(np.max(np.abs(err)))
-        if self.pose_err < self.g("pose_tol"):
-            self.stop()
+        if self.goal is None or list(pose) != self.goal:
+            # Servo still sends "halt" points for a moment after the last jog: wait them out
+            if now - self.last_jog < 0.5:
+                return False
+            # cubic: peak speed 1.5 d/T, peak acceleration 6 d/T^2
+            d = self.pose_err
+            dur = max(0.6, 1.5 * d / (vmax or self.g("goto_max_vel")), math.sqrt(6 * d / self.g("goto_max_acc")))
+            self.goal, self.goal_end = list(pose), now + dur
+            self.send_trajectory(pose, dur)
+            return False
+        if self.pose_err < self.g("pose_tol") and now > self.goal_end:
+            self.goal = None
             return True
-        vmax = self.g("goto_max_vel")  # slower than IBVS: big pose moves pull the most current
-        v = np.clip(self.g("pose_kp") * err, -vmax, vmax)
-        self.jog(self.arm_joints, v)
+        if now > self.goal_end + 2.0:
+            self.goal = None                       # interrupted: send it again
         return False
+
+    def hold(self):
+        """Stop a running trajectory softly."""
+        if self.goal is not None:
+            self.goal = None
+            self.send_trajectory([self.q[j] + 0.25 * self.qd.get(j, 0.0) for j in self.arm_joints], 0.5)
 
     def start_line(self, distance: float, direction=None):
         """Straight tool move of `distance` m from here (default: along the gripper axis)."""
@@ -326,21 +377,24 @@ class IbvsNode(Node):
             # close enough and the object is already in view: start aligning; a joint that
             # cannot quite reach the pose (servo deadband, Servo halt) no longer blocks here
             if self.target_fresh() and (reached or self.pose_err < 0.15):
-                self.stop()
+                self.hold()
                 self.set_state(S.ALIGN)
             elif reached or t_in > self.g("goto_timeout"):
-                self.stop()
+                self.hold()
                 self.set_state(S.SEARCH_SWEEP)
 
         elif st == S.SEARCH_SWEEP:
             if self.target_fresh():
-                self.stop()
+                self.hold()
                 self.set_state(S.ALIGN)
                 return
-            a, w = self.g("sweep_amplitude"), self.g("sweep_speed")
             goal = list(self.g("search_pose"))
-            goal[0] = a * math.sin(w * t_in)
-            self.goto_pose(goal)
+            goal[0] += self.sweep_side * self.g("sweep_amplitude")
+            if self.goto_pose(goal, self.g("sweep_speed")):
+                self.sweep_side = -self.sweep_side
+
+        elif st == S.ALIGN and t_in < 0.6:
+            pass                                   # let the arm come to rest first
 
         elif st in (S.ALIGN, S.APPROACH):
             if not self.target_fresh():
@@ -409,12 +463,14 @@ class IbvsNode(Node):
 
 
 def main():
-    rclpy.init()
+    # own Ctrl+C handling: ROS must still be up to stop a running trajectory
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = IbvsNode()
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:
-        pass
+        node.hold()
+        time.sleep(0.2)                            # give the message time to leave
     finally:
         node.destroy_node()
         rclpy.try_shutdown()
