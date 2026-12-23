@@ -250,7 +250,7 @@ ros2 run arm_ibvs arm_teleop
 | J3 khuỷu | D27 | 35 | +1 | 0–180 | −35° … +145° (URDF: −31° … +89°, gắn lại horn 23/12) |
 | J4 xoay cổ tay | D26 | 85 | +1 | 0–180 | −85° … +95° |
 | J5 gập cổ tay | D25 | 140 | −1 | 0–180 | −40° … +140° |
-| Kẹp | D33 | chưa calibrate | | | |
+| Kẹp | D33 | 90 | −1 | 20–90 | 0° (mở) … 70° (đóng) |
 
 **Tư thế đã lưu**: `home` = thẳng đứng · `search` = `[0, 0, 1.38, 0, 1.45]` (dò bằng teleop 23/12, sau khi gắn lại horn khớp 3) · `place` = `[-1.339, 0.639, 0.827, 0, 1.346]`.
 
