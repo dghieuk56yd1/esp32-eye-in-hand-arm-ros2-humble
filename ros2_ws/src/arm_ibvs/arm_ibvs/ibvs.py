@@ -12,7 +12,7 @@ Joint law (eye-in-hand, 5-DOF => least squares):
 J_c = camera Jacobian expressed in the optical frame. W selects which features are servoed
 (W_z = 0 while aligning, 1 while approaching).
 """
-from typing import Tuple
+from typing import Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -28,16 +28,44 @@ def interaction_matrix(x: float, y: float, z: float) -> np.ndarray:
     ])
 
 
+def avoid_limits(solve, n: int, q: Optional[Sequence[float]] = None,
+                 lower: Optional[Sequence[float]] = None, upper: Optional[Sequence[float]] = None,
+                 margin: float = 0.08) -> np.ndarray:
+    """Run `solve(mask)` (mask = usable joints, returns q_dot) and drop every joint that is within
+    `margin` of a limit and would move further into it, so MoveIt Servo never halts the whole arm;
+    the remaining joints take over the task."""
+    mask = np.ones(n, dtype=bool)
+    q_dot = solve(mask)
+    if q is None or lower is None or upper is None:
+        return q_dot
+    q, lo, hi = (np.asarray(v, dtype=float) for v in (q, lower, upper))
+    for _ in range(n):
+        bad = mask & (((q > hi - margin) & (q_dot > 0)) | ((q < lo + margin) & (q_dot < 0)))
+        if not bad.any():
+            break
+        mask &= ~bad
+        q_dot = solve(mask)
+    return q_dot
+
+
 def ibvs_joint_velocity(
     s: np.ndarray, s_star: np.ndarray, j_cam: np.ndarray, gain: float,
     weights: Tuple[float, float, float] = (1.0, 1.0, 1.0), damping: float = 0.02,
-    max_vel: float = 0.5,
+    max_vel: float = 0.5, q=None, lower=None, upper=None, margin: float = 0.08,
 ) -> Tuple[np.ndarray, np.ndarray]:
-    """Return (q_dot, e). `j_cam` is 6xN in the optical frame."""
+    """Return (q_dot, e). `j_cam` is 6xN in the optical frame. With q/lower/upper, joints at a
+    limit are left out (see avoid_limits)."""
     e = s - s_star
     w = np.diag(weights)
     task = w @ interaction_matrix(*s) @ j_cam          # 3xN
-    q_dot = -gain * dls_pinv(task, damping) @ (w @ e)
+
+    def solve(mask):
+        out = np.zeros(j_cam.shape[1])
+        if mask.any():
+            out[mask] = -gain * dls_pinv(task[:, mask], damping) @ (w @ e)
+        return out
+
+    q_dot = avoid_limits(solve, j_cam.shape[1], q, lower, upper, margin)
     peak = np.max(np.abs(q_dot)) if q_dot.size else 0.0
     if peak > max_vel:
         q_dot *= max_vel / peak                         # keep direction, limit speed

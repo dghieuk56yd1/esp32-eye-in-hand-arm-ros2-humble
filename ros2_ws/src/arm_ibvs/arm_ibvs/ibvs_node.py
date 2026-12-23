@@ -4,6 +4,7 @@ SEARCH -> ALIGN (centre target) -> APPROACH (IBVS incl. depth) -> REACH (blind m
 tool z) -> GRASP -> LIFT -> PLACE -> RELEASE -> SEARCH
 """
 import math
+import xml.etree.ElementTree as ET
 from enum import Enum
 
 import numpy as np
@@ -16,7 +17,7 @@ from std_msgs.msg import Float64MultiArray, String
 from std_srvs.srv import Trigger
 from vision_msgs.msg import Detection2D
 
-from arm_ibvs.ibvs import ibvs_joint_velocity
+from arm_ibvs.ibvs import avoid_limits, ibvs_joint_velocity
 from arm_ibvs.kinematics import Chain, dls_pinv
 
 
@@ -58,7 +59,8 @@ class IbvsNode(Node):
         d("range_max_age", 0.3)
         d("target_timeout", 0.7)
         d("lost_hold", 2.0)
-        d("blind_finish", 0.04)                # m: target lost this close to pre-grasp -> finish blind                    # s to wait (arm still) for a lost target before searching again
+        d("blind_finish", 0.04)
+        d("limit_margin", 0.08)                # rad: a joint this close to a limit stops pushing into it                # m: target lost this close to pre-grasp -> finish blind                    # s to wait (arm still) for a lost target before searching again
         # motions
         d("reach_distance", 0.05)              # blind move along tool z after APPROACH
         d("reach_speed", 0.03)
@@ -98,6 +100,7 @@ class IbvsNode(Node):
         self.motion_end = 0.0
         self.servo_started = False
         self.pose_err = 0.0
+        self.limits = {}
         self.enabled = bool(g("auto_start"))
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -126,7 +129,12 @@ class IbvsNode(Node):
         try:
             self.cam_chain = Chain(msg.data, self.g("base_frame"), self.g("camera_frame"))
             self.tool_chain = Chain(msg.data, self.g("base_frame"), self.g("tool_frame"))
-        except ValueError as exc:
+            self.limits = {}
+            for j in ET.fromstring(msg.data).findall("joint"):
+                lim = j.find("limit")
+                if lim is not None and lim.get("lower") is not None:
+                    self.limits[j.get("name")] = (float(lim.get("lower")), float(lim.get("upper")))
+        except (ValueError, ET.ParseError) as exc:
             self.get_logger().error(f"URDF chain error: {exc}")
 
     def on_js(self, msg: JointState):
@@ -220,9 +228,24 @@ class IbvsNode(Node):
     def move_linear(self, v_lin, frame: str):
         """Translate the tool with velocity v_lin (3,) in 'tool' or 'base' frame."""
         jac = self.tool_chain.jacobian(self.q, self.ibvs_joints, frame="tip" if frame == "tool" else "base")
-        qd = dls_pinv(jac[:3], self.g("damping")) @ np.asarray(v_lin)
+
+        def solve(mask):
+            out = np.zeros(len(self.ibvs_joints))
+            if mask.any():
+                out[mask] = dls_pinv(jac[:3][:, mask], self.g("damping")) @ np.asarray(v_lin)
+            return out
+
+        q, lo, hi = self.limit_arrays(self.ibvs_joints)
+        qd = avoid_limits(solve, len(self.ibvs_joints), q, lo, hi, self.g("limit_margin"))
         qd = np.clip(qd, -self.g("max_joint_vel"), self.g("max_joint_vel"))
         self.jog(self.ibvs_joints, qd)
+
+    def limit_arrays(self, names):
+        """Current positions and URDF limits of `names` (None if a limit is unknown)."""
+        if not all(n in self.limits for n in names):
+            return None, None, None
+        return ([self.q[n] for n in names], [self.limits[n][0] for n in names],
+                [self.limits[n][1] for n in names])
 
     def gripper(self, value: float):
         self.pub_grip.publish(Float64MultiArray(data=[float(value)]))
@@ -291,8 +314,10 @@ class IbvsNode(Node):
             s, s_star = self.features()
             weights = (1.0, 1.0, 0.0) if st == S.ALIGN else (1.0, 1.0, 1.0)
             jc = self.cam_chain.jacobian(self.q, self.ibvs_joints, frame="tip")
+            q, lo, hi = self.limit_arrays(self.ibvs_joints)
             qd, e = ibvs_joint_velocity(s, s_star, jc, self.g("gain"), weights,
-                                        self.g("damping"), self.g("max_joint_vel"))
+                                        self.g("damping"), self.g("max_joint_vel"),
+                                        q, lo, hi, self.g("limit_margin"))
             self.jog(self.ibvs_joints, qd)
 
             centred = abs(e[0]) < self.g("align_tol") and abs(e[1]) < self.g("align_tol")

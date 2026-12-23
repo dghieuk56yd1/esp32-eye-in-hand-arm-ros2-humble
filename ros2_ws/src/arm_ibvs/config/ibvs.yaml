@@ -18,6 +18,7 @@ ibvs_node:
     range_max_age: 0.3
     target_timeout: 0.7
     lost_hold: 2.0                 # wait still this long for a lost target before searching again
+    limit_margin: 0.08             # rad: joint near a limit stops pushing into it (else Servo halts the arm)
     blind_finish: 0.04             # lost within 4 cm of pre-grasp depth -> finish with the blind reach
 
     reach_distance: 0.11           # blind move straight down the gripper axis: pre-grasp -> grasp (11 cm)

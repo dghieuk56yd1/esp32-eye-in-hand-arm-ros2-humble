@@ -72,3 +72,16 @@ def test_ibvs_converges():
             q[n] += v * dt
     assert abs(e[0]) < 0.01 and abs(e[1]) < 0.01, e
     assert abs(e[2]) < 0.005, e
+
+
+def test_joint_at_limit_is_left_out():
+    from arm_ibvs.ibvs import avoid_limits
+
+    def solve(mask):          # pretend every usable joint wants +0.3 rad/s
+        return np.where(mask, 0.3, 0.0)
+
+    qd = avoid_limits(solve, 3, q=[0.0, 1.19, 0.0], lower=[-1, -1, -1], upper=[1.22, 1.22, 1.22])
+    assert qd[1] == 0.0 and qd[0] > 0 and qd[2] > 0
+    # moving away from the limit is allowed
+    qd = avoid_limits(lambda m: np.where(m, -0.3, 0.0), 3, [0, 1.19, 0], [-1] * 3, [1.22] * 3)
+    assert qd[1] < 0
