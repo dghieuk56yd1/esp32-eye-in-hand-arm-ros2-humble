@@ -51,6 +51,8 @@ class IbvsNode(Node):
         d("damping", 0.03)
         d("max_joint_vel", 0.6)
         d("target_offset_px", [0.0, 0.0])      # desired target pixel = principal point + offset
+        d("grasp_back", 0.0)                   # m: grasp this much closer to the base than taught
+        d("grasp_right", 0.0)                  # m: ... and this much to the right (seen from the base)
         d("align_tol", 0.03)                   # normalized image error
         d("align_cycles", 10)
         d("depth_source", "plane")             # plane (FK + table plane) | sonar
@@ -223,8 +225,11 @@ class IbvsNode(Node):
         off = self.g("target_offset_px")
         x = (t.x - self.cx) / self.fx
         y = (t.y - self.cy) / self.fy
-        x_star = off[0] / self.fx
-        y_star = off[1] / self.fy
+        # image up = away from the base, image right = right seen from the base: moving the gripper
+        # back / right moves the object up / left in the image, by shift / Z*
+        z_star = self.g("grasp_depth")
+        x_star = off[0] / self.fx - self.g("grasp_right") / z_star
+        y_star = off[1] / self.fy - self.g("grasp_back") / z_star
         return np.array([x, y, self.depth()]), np.array([x_star, y_star, self.g("grasp_depth")])
 
     def jog(self, names, vels):

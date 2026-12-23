@@ -3,11 +3,15 @@
 #   ALIGN only (safe first test):  ALIGN_ONLY=1 ./scripts/ibvs.sh
 #   whole sequence, gripper never closes (until it is calibrated):  NO_GRIP=1 ./scripts/ibvs.sh
 #   gripper stops higher / lower above the table (m):  MIN_Z=0.025 ./scripts/ibvs.sh
+#   move the grasp point (m, seen from the base; negative = forward / left):  BACK=0.03 RIGHT=0.01 ./scripts/ibvs.sh
 #   stay down after REACH (10 min, Ctrl+C to end) to look and measure:  HOLD=1 NO_GRIP=1 ./scripts/ibvs.sh
 source "$(dirname "$0")/_env.sh"
 extra=()
+num() { LC_ALL=C printf "%.4f" "$1"; }   # ROS wants a decimal number: 0 -> 0.0000
 [ -n "$ALIGN_ONLY" ] && extra=(-p align_cycles:=1000000)
 [ -n "$NO_GRIP" ] && extra+=(-p gripper_closed:=0.0)
-[ -n "$MIN_Z" ] && extra+=(-p "min_tool_z:=$MIN_Z")
+[ -n "$MIN_Z" ] && extra+=(-p "min_tool_z:=$(num "$MIN_Z")")
+[ -n "$BACK" ] && extra+=(-p "grasp_back:=$(num "$BACK")")
+[ -n "$RIGHT" ] && extra+=(-p "grasp_right:=$(num "$RIGHT")")
 [ -n "$HOLD" ] && extra+=(-p gripper_wait:=600.0)
 ros2 run arm_ibvs ibvs_node --ros-args --params-file "$REPO/ros2_ws/src/arm_ibvs/config/ibvs.yaml" "${extra[@]}"

@@ -10,6 +10,9 @@ ibvs_node:
     max_joint_vel: 0.4
     target_offset_px: [85.7, 95.4] # object pixel (405, 335) - principal point, measured 2026-12-23 at pre-grasp
                                    # (gripper 11 cm straight above the bottle, real arm)
+    grasp_back: 0.025              # m closer to the base than the taught point (was gripping the bottle neck).
+                                   # Try without editing: BACK=0.03 RIGHT=0.01 ./scripts/ibvs.sh
+    grasp_right: 0.0               # m to the right seen from the base (negative = left)
     align_tol: 0.03
     align_cycles: 10
     depth_source: plane            # Z from arm kinematics + table plane (sonar was too noisy at a slant)
