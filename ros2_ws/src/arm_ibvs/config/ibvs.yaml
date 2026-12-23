@@ -12,7 +12,10 @@ ibvs_node:
                                    # (gripper 11 cm straight above the bottle, real arm)
     align_tol: 0.03
     align_cycles: 10
-    grasp_depth: 0.186             # sonar reading at pre-grasp (sees the table beside the bottle), measured 2026-12-23
+    depth_source: plane            # Z from arm kinematics + table plane (sonar was too noisy at a slant)
+    object_height: 0.02            # m: centre of the lying Probi bottle above the table
+    grasp_depth: 0.176             # Z of the target at pre-grasp (computed for pixel (405,335) at the measured
+                                   # pre-grasp pose; the sonar read 0.186 there). Sonar mode: use 0.186
     depth_tol: 0.01
     object_width_m: 0.06
     range_max_age: 0.3

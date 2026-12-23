@@ -53,7 +53,9 @@ class IbvsNode(Node):
         d("target_offset_px", [0.0, 0.0])      # desired target pixel = principal point + offset
         d("align_tol", 0.03)                   # normalized image error
         d("align_cycles", 10)
-        d("grasp_depth", 0.08)                 # m, Z* (sensor -> object) at end of APPROACH
+        d("depth_source", "plane")             # plane (FK + table plane) | sonar
+        d("object_height", 0.02)               # m above the table of the object point YOLO sees
+        d("grasp_depth", 0.08)                 # m, Z* at the end of APPROACH (same source as depth)
         d("depth_tol", 0.01)
         d("object_width_m", 0.06)              # fallback depth from bbox width when range invalid
         d("range_max_age", 0.3)
@@ -101,6 +103,7 @@ class IbvsNode(Node):
         self.servo_started = False
         self.pose_err = 0.0
         self.limits = {}
+        self.range_hist = []
         self.enabled = bool(g("auto_start"))
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -153,6 +156,7 @@ class IbvsNode(Node):
         if math.isfinite(msg.range) and msg.min_range <= msg.range <= msg.max_range:
             self.range = msg.range
             self.range_t = self.now()
+            self.range_hist = (self.range_hist + [msg.range])[-5:]
 
     def srv_start(self, _req, res):
         self.enabled = True
@@ -182,17 +186,32 @@ class IbvsNode(Node):
         return self.target is not None and self.now() - self.target_t < self.g("target_timeout")
 
     def depth(self) -> float:
-        if self.now() - self.range_t < self.g("range_max_age"):
-            return self.range
+        """Depth Z of the target along the optical axis.
+
+        plane (default): intersect the camera ray through the target pixel with the table plane
+        at the object's height, using the arm's forward kinematics. Smooth and drift-free once
+        the joints are calibrated. The sonar looks at the table at a slant beside the object and
+        jumped 0.19 -> 1.1 m, which made APPROACH diverge.
+        sonar: median of the last HC-SR04 readings (fallback: bbox size)."""
+        if self.g("depth_source") == "plane":
+            t = self.target.bbox.center.position
+            T = self.cam_chain.fk(self.q)
+            d = T[:3, :3] @ np.array([(t.x - self.cx) / self.fx, (t.y - self.cy) / self.fy, 1.0])
+            if d[2] < -1e-3:
+                z = (self.g("object_height") - T[2, 3]) / d[2]
+                if 0.02 < z < 1.0:
+                    return float(z)
+        elif self.now() - self.range_t < self.g("range_max_age") and self.range_hist:
+            return float(np.median(self.range_hist))
         # fallback: pinhole size model
         w = max(self.target.bbox.size_x, 1.0)
         return self.fx * self.g("object_width_m") / w
 
     def depth_left(self):
-        """Sonar distance still to go down to the pre-grasp depth, or None without a fresh reading."""
-        if self.now() - self.range_t > 1.0:
+        """Depth still to go down to the pre-grasp depth, or None without a usable estimate."""
+        if self.target is None:
             return None
-        return self.range - self.g("grasp_depth")
+        return self.depth() - self.g("grasp_depth")
 
     def features(self):
         t = self.target.bbox.center.position
@@ -323,7 +342,7 @@ class IbvsNode(Node):
             centred = abs(e[0]) < self.g("align_tol") and abs(e[1]) < self.g("align_tol")
             if t_in % 1.0 < 1.0 / self.g("rate"):
                 self.get_logger().info(f"{st.name}: err x {e[0]:+.3f} y {e[1]:+.3f} depth {e[2]:+.3f} m "
-                                       f"(range {self.depth():.3f})")
+                                       f"(Z {self.depth():.3f}, sonar {(self.range or -1.0):.3f})")
             self.align_count = self.align_count + 1 if centred else 0
             if st == S.ALIGN and self.align_count >= self.g("align_cycles"):
                 self.set_state(S.APPROACH)
