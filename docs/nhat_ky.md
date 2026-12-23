@@ -252,7 +252,7 @@ ros2 run arm_ibvs arm_teleop
 | J5 gập cổ tay | D25 | 140 | −1 | 0–180 | −40° … +140° |
 | Kẹp | D33 | chưa calibrate | | | |
 
-**Tư thế đã lưu**: `home` = thẳng đứng · `search` = `[0, 0, 1.3, 0, 1.45]` (camera cao 24 cm, thấy bàn cách đế 20–36 cm) · `place` = `[-1.339, 0.639, 0.827, 0, 1.346]`.
+**Tư thế đã lưu**: `home` = thẳng đứng · `search` = `[0, 0, 1.38, 0, 1.45]` (dò bằng teleop 23/12, sau khi gắn lại horn khớp 3) · `place` = `[-1.339, 0.639, 0.827, 0, 1.346]`.
 
 **Kích thước đo thật (23/12)**: bàn → trục vai 92.5 mm · vai → khuỷu 120 · khuỷu → trục J5 130 · trục J5 → đầu ngón 100 · đáy tấm xanh cao hơn trục J5 9 mm · trục kẹp → camera ~45 (ước từ ảnh) · camera → tâm HC-SR04 20 mm. Vùng gắp thẳng đứng: cách đế 20–25 cm.
 
