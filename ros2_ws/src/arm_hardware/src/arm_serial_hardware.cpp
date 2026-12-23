@@ -246,6 +246,12 @@ void ArmSerialHardware::handle_line(const char * line, const rclcpp::Time & time
     }
     got_state_ = true;
     last_state_s_ = time.seconds();
+  } else if (line[0] == 'B' && n == 1) {
+    const int r = static_cast<int>(vals[0]);
+    const char * why = r == 1 ? "power-on / USB reconnect" : r == 9 ? "BROWNOUT: 5 V sagged under servo load"
+                     : r == 3 ? "software reset" : r == 4 ? "crash (panic)"
+                     : (r >= 5 && r <= 7) ? "watchdog" : r == 2 ? "reset pin / serial port opened" : "other";
+    RCLCPP_ERROR(LOGGER, "ESP32 rebooted (reason %d: %s). The arm resumed from its last saved pose.", r, why);
   } else if (line[0] == 'R' && n == 1 && rt_range_pub_) {
     if (rt_range_pub_->trylock()) {
       auto & m = rt_range_pub_->msg_;

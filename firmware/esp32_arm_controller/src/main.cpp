@@ -10,11 +10,14 @@
 // ESP32 -> PC:  "S,<q1>,...,<q6>\n"                    currently commanded joint positions (rad, after rate limit)
 //               "R,<range_m>\n"                        ultrasonic range in m (-1 = invalid)
 //               "K\n"                                  pong
+//               "B,<reason>\n"                         just booted (esp_reset_reason(): 1 power-on,
+//                                                      3 software, 4 panic, 5-7 watchdog, 9 BROWNOUT)
 // Boot pose: the last pose is kept in flash (NVS). Opening the serial port resets the ESP32;
 // without this, every reset made the servos jump to the zero pose at full speed.
 #include <Arduino.h>
 #include <ESP32Servo.h>
 #include <Preferences.h>
+#include <esp_system.h>
 #include "config.h"
 
 static Servo servos[NUM_JOINTS];
@@ -221,6 +224,8 @@ void setup() {
   pinMode(US_TRIG_PIN, OUTPUT);
   pinMode(US_ECHO_PIN, INPUT);
   digitalWrite(US_TRIG_PIN, LOW);
+  // tell the PC why we (re)started: a brownout here means the 5 V rail sagged under servo load
+  Serial.printf("B,%d\n", (int)esp_reset_reason());
 }
 
 void loop() {
