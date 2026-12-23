@@ -147,9 +147,15 @@ static void pose_save_update() {
   const uint32_t now = millis();
   if (now - last_ms < 2000) return;
   last_ms = now;
-  for (int i = 0; i < NUM_JOINTS; ++i)
-    if (fabsf(target_deg[i] - current_deg[i]) > 0.5f) return;  // still moving
-  save_pose(false);
+  // Only when the arm has stood still for 2 s: a flash write stalls the loop, and slow streamed
+  // moves (IBVS, MoveIt) keep target ~ current, so checking that alone wrote in mid-motion.
+  static float last_deg[NUM_JOINTS];
+  bool still = true;
+  for (int i = 0; i < NUM_JOINTS; ++i) {
+    if (fabsf(current_deg[i] - last_deg[i]) > 0.05f || fabsf(target_deg[i] - current_deg[i]) > 0.05f) still = false;
+    last_deg[i] = current_deg[i];
+  }
+  if (still) save_pose(false);
 }
 
 // ---------------- serial protocol ----------------
