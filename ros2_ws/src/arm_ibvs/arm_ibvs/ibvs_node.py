@@ -65,7 +65,7 @@ class IbvsNode(Node):
         d("limit_margin", 0.08)
         d("goto_max_vel", 0.25)                # rad/s for SEARCH/PLACE pose moves
         d("goto_timeout", 40.0)                # s to reach the search pose before searching anyway
-        d("min_tool_z", 0.008)                 # m: REACH never takes the finger tips lower than this
+        d("min_tool_z", 0.020)                 # m: REACH never takes the finger tips lower than this
         d("line_timeout", 60.0)                # s, safety stop for REACH / LIFT
         # motions
         d("reach_distance", 0.05)              # blind move along tool z after APPROACH
@@ -276,6 +276,8 @@ class IbvsNode(Node):
             return True
         jac = self.tool_chain.jacobian(self.q, self.ibvs_joints, frame="base")
         q, lo, hi = self.limit_arrays(self.ibvs_joints)
+        if self.line_dir[2] < 0:   # slow down over the last 3 cm: a soft arrival above the table
+            speed *= min(1.0, max(0.35, min(left, t[2, 3] - self.g("min_tool_z")) / 0.03))
         self.jog(self.ibvs_joints, line_velocity(
             jac, t[:3, 3], t[:3, 2], self.line_start, self.line_dir, self.line_z, speed,
             self.ibvs_joints.index("joint2"), self.g("damping"), 1.0, self.g("max_joint_vel"),

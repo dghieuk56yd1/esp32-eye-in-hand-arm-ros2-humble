@@ -26,7 +26,8 @@ ibvs_node:
 
     reach_distance: 0.11           # blind move straight down the gripper axis: pre-grasp -> grasp (11 cm)
     reach_speed: 0.03
-    min_tool_z: 0.008              # m: REACH never takes the finger tips lower than this
+    min_tool_z: 0.020              # m: REACH never takes the finger tips lower than this (kinematic height).
+                                   # The real shoulder sags: 2 deg = 8 mm lower. Try: MIN_Z=0.025 ./scripts/ibvs.sh
     lift_distance: 0.08
     lift_speed: 0.05
     pose_kp: 1.5
