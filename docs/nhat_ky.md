@@ -240,6 +240,25 @@ ros2 run arm_ibvs arm_teleop
 
 ---
 
+## Buổi 23/12 (ngày): khối 13–14, gắp được chai
+
+**Kết quả: robot tự tìm, căn, hạ xuống và kẹp được chai Probi nằm.** Quả cam đã nhận và gắp thử, còn hơi lệch, chỉnh sau.
+
+| Lỗi gặp | Nguyên nhân | Cách sửa |
+|---|---|---|
+| RViz và tay thật lệch góc | servo quay nhiều hơn lệnh (khớp 2 ×1.13, khớp 3 ×1.17) | lệnh `scale` trong `arm_cli` |
+| ESP32 tự khởi động lại (`BROWNOUT`) | servo và ESP32 chung đường 5 V, servo kéo dòng làm sụt áp | rút jumper, tổ ong → cột V/G cho servo, ESP32 lấy điện USB |
+| APPROACH lệch dần | HC-SR04 nhìn xiên, số nhảy 0.19 → 1.1 m | tính độ sâu bằng động học + mặt bàn |
+| REACH dừng giữa chừng | tính quãng đường theo thời gian, tay thật đi chậm hơn lệnh | đo quãng đường bằng động học |
+| Kẹp đập bàn | khớp vai võng, lệch 2° là thấp 8 mm | `min_tool_z`, đi chậm dần 3 cm cuối |
+| Robot khóa vào ngón kẹp của chính nó ("cup") | ngón kẹp luôn nằm ở góc ảnh | `ignore_boxes`, chỉ khóa loại vật cần gắp |
+| Khớp 3 gập không đủ | điểm 0 servo ở 105° | gắn lại horn, điểm 0 về 35° |
+| Kẹp vào cổ chai | điểm gắp lệch về phía trước | `grasp_back` |
+| Trục 1 xoay vọt | gửi lệnh "đứng yên" khi MoveIt Servo đang rảnh, Servo kéo về vị trí cũ | không gửi lệnh đó; search/place đi bằng quỹ đạo mượt |
+| Chạy chậm (mô phỏng ~90 s/vòng) | Servo chỉ đi ~1/4 tốc độ được lệnh | quỹ đạo + `jog_scale` → ~30 s/vòng (mô phỏng) |
+
+---
+
 ## Số liệu hiện tại
 
 **Calibrate servo (`config.h`)**
