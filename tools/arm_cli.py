@@ -203,7 +203,7 @@ def main():
                 hi = (r["max"] - r["zero"]) * r["dir"]
                 print(f"{NAMES[j]}: x{k:.3f} -> pulses {r['min_us']}..{r['max_us']} us, servo range "
                       f"{r['min']:.1f}..{r['max']:.1f}; joint limits now {min(lo, hi):.1f}..{max(lo, hi):.1f} deg"
-                      "  (saved; press Upload, then send these limits to Claude for the URDF)")
+                      "  (saved; press Upload, then copy these limits into arm.urdf.xacro)")
             elif c in ("open", "close"):
                 grip[c] = cfg.servo_deg(5, arm.q[5])
                 print(f"gripper {c} = servo {grip[c]:.1f} deg")
